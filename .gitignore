@@ -1,0 +1,22 @@
+/target
+**/*.rs.bk
+*.log
+.env
+.env.*
+!.env.example
+
+# Local development
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*.tmp
+*.snap.new
+
+# Private key material
+*.pem
+*.key
+*.p12
+*.pfx

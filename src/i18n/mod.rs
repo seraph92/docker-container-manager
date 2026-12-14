@@ -1,0 +1,340 @@
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    clap::ValueEnum,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    #[default]
+    En,
+    Ko,
+}
+
+macro_rules! define_keys {
+ ($($key:ident => ($en:literal, $ko:literal)),+ $(,)?) => {
+ #[derive(Clone,Copy,Debug)]
+ pub enum Key { $($key),+ }
+ pub const ALL:&[Key]=&[$(Key::$key),+];
+ pub mod en {
+ use super::Key;
+ pub fn get(key:Key)->&'static str { match key { $(Key::$key=>$en),+ } }
+ }
+ pub mod ko {
+ use super::Key;
+ pub fn get(key:Key)->Option<&'static str> { match key { $(Key::$key=>Some($ko).filter(|s| !s.is_empty())),+ } }
+ }
+ }
+}
+define_keys! {
+ HelpNav => ("Move · First / last · Page · Half page","이동 · 처음 / 끝 · 페이지 · 반 페이지"),
+ HelpExpand => ("Collapse / expand · Toggle · Open logs","접기 / 펼치기 · 전환 · 로그 열기"),
+ HelpTabs => ("Focus · Zoom · Switch tab · Back","포커스 · 확대 · 탭 전환 · 뒤로"),
+ HelpMouseActions => ("Click to select · Double-click to expand or open logs","클릭으로 선택 · 더블클릭으로 펼치기 또는 로그 열기"),
+ HelpWheel => ("Wheel scrolls the panel under the pointer","휠로 포인터 아래 패널 스크롤"),
+ HelpQuit => ("Quit · Force quit","종료 · 즉시 종료"),
+ HelpPanels => ("Help · Settings · History · Operations · Mouse","도움말 · 환경설정 · 이력 · 작업 · 마우스"),
+ HelpLogControl => ("Stop · Restart · Kill · Shell","중지 · 재시작 · 강제 종료 · 셸"),
+ HelpControl => ("Start · Stop · Restart · Kill · Shell","시작 · 중지 · 재시작 · 강제 종료 · 셸"),
+ HelpProject => ("Compose up · Down · Pull · YAML","올리기 · 내리기 · 받기 · YAML"),
+ HelpFind => ("Filter · Sort · Info","필터 · 정렬 · 정보"),
+ HelpScroll => ("Scroll · First / last · Page","스크롤 · 처음 / 끝 · 페이지"),
+ HelpLabels => ("Reveal values · Expand labels","값 보기 · 라벨 펼치기"),
+ HelpFollow => ("Follow · Toggle follow · Clear","따라가기 · 따라가기 전환 · 지우기"),
+ HelpSearch => ("Search · Next / previous match","검색 · 다음 / 이전 일치"),
+ HelpLogOptions => ("Time · Wrap · Horizontal scroll · Save","시각 · 줄바꿈 · 가로 스크롤 · 저장"),
+ HelpSettings => ("Select · Change · Close","선택 · 변경 · 닫기"),
+ HelpConfirm => ("Confirm · Cancel · Switch button","확정 · 취소 · 버튼 이동"),
+ SettingsHint => ("j/k Select  ←/→ Change  Esc Close","j/k 선택  ←/→ 변경  Esc 닫기"),
+ ActQuit => ("Quit","종료"),
+ UiTooSmall => ("Terminal too small: {w}×{h} (need 80×24)","터미널이 너무 작습니다: {w}×{h} (80×24 이상 필요)"),
+ ConfigAdjusted => ("Some config values were adjusted (see log)","일부 설정 값이 보정되었습니다 (로그 참고)"),
+ ConfigParseError => ("Config file is invalid, using defaults: {err}","설정 파일 오류로 기본값을 사용합니다: {err}"),
+ SumProjects => ("Projects {n}","프로젝트 {n}"),
+ SumRunning => ("Running {r}/{t}","실행 {r}/{t}"),
+ SumCpu => ("CPU {pct} ({cores} cores)","CPU {pct} ({cores}코어)"),
+ SumMem => ("MEM {used} / {total}","메모리 {used} / {total}"),
+ CommonOk => ("OK","확인"),
+ CommonCancel => ("Cancel","취소"),
+ CommonClose => ("Close","닫기"),
+ CommonYes => ("Yes","예"),
+ CommonNo => ("No","아니요"),
+ CommonOn => ("On","켜짐"),
+ CommonOff => ("Off","꺼짐"),
+ CommonNone => ("(none)","(없음)"),
+ ListTitle => ("Projects","프로젝트"),
+ ListColName => ("NAME","이름"),
+ ListColState => ("STATE","상태"),
+ ListColCpu => ("CPU","CPU"),
+ ListColMem => ("MEM","메모리"),
+ ListColPorts => ("PORTS","포트"),
+ ListStandalone => ("Standalone","단독 컨테이너"),
+ ListDown => ("(down)","(내려감)"),
+ ListOneoff => ("(run)","(일회성)"),
+ ListEmpty => ("No containers","컨테이너가 없습니다"),
+ ListNoMatch => ("No match for \"{q}\"","\"{q}\"와 일치하는 항목 없음"),
+ ListSort => ("Sort: {key}","정렬: {key}"),
+ SortName => ("name","이름"),
+ SortStatus => ("status","상태"),
+ SortCpu => ("CPU","CPU"),
+ SortMem => ("memory","메모리"),
+ DetailTitle => ("Detail","상세"),
+ TabInfo => ("Info","정보"),
+ TabLogs => ("Logs","로그"),
+ TabStats => ("Stats","리소스"),
+ TabProcs => ("Procs","프로세스"),
+ TabYaml => ("YAML","YAML"),
+ InfoName => ("Name","이름"),
+ InfoImage => ("Image","이미지"),
+ InfoStatus => ("Status","상태"),
+ InfoCreated => ("Created","생성"),
+ InfoStarted => ("Started","시작"),
+ InfoRestart => ("Restart policy","재시작 정책"),
+ InfoCommand => ("Command","명령"),
+ InfoWorkdir => ("Working dir","작업 디렉터리"),
+ InfoUser => ("User","사용자"),
+ InfoProject => ("Project","프로젝트"),
+ InfoService => ("Service","서비스"),
+ InfoPorts => ("Ports","포트"),
+ InfoMounts => ("Mounts","마운트"),
+ InfoNetworks => ("Networks","네트워크"),
+ InfoEnv => ("Environment","환경변수"),
+ InfoEnvHint => ("(v: reveal)","(v: 값 보기)"),
+ InfoLabels => ("Labels","라벨"),
+ InfoLabelsHint => ("(L: expand)","(L: 펼치기)"),
+ InfoLoading => ("Loading…","불러오는 중…"),
+ InfoError => ("Failed to load details: {err}","상세 정보를 불러오지 못했습니다: {err}"),
+ ProjWorkdir => ("Directory","디렉터리"),
+ ProjFiles => ("Compose files","Compose 파일"),
+ ProjMissing => ("missing","없음"),
+ ProjServices => ("Services","서비스"),
+ ProjComposeOk => ("Compose actions available","Compose 작업 가능"),
+ ProjComposeUnavailable => ("Compose actions unavailable: {reason}","Compose 작업 불가: {reason}"),
+ StatsCpu => ("CPU","CPU"),
+ StatsMem => ("Memory","메모리"),
+ StatsNet => ("Network rx / tx","네트워크 수신 / 송신"),
+ StatsBlock => ("Block read / write","디스크 읽기 / 쓰기"),
+ StatsPids => ("PIDs","프로세스 수"),
+ StatsDisabled => ("Resource stats are disabled in settings","설정에서 리소스 통계가 꺼져 있습니다"),
+ StatsNotRunning => ("Container is not running","컨테이너가 실행 중이 아닙니다"),
+ ProcsNotRunning => ("Container is not running","컨테이너가 실행 중이 아닙니다"),
+ YamlReadError => ("Cannot read {path}: {err}","{path} 파일을 읽을 수 없습니다: {err}"),
+ YamlTruncated => ("(truncated at 1 MiB)","(1 MiB에서 잘림)"),
+ LogsTitle => ("Logs: {name}","로그: {name}"),
+ LogsFollow => ("FOLLOW","따라가기"),
+ LogsPaused => ("PAUSED +{n}","일시정지 +{n}"),
+ LogsLoading => ("Loading logs…","로그를 불러오는 중…"),
+ LogsEnded => ("stream ended","스트림 종료"),
+ LogsReconnected => ("restarted","재시작됨"),
+ LogsCleared => ("Log view cleared","로그 화면을 지웠습니다"),
+ SearchPrompt => ("Search","검색"),
+ SearchMatches => ("match {i}/{n}","일치 {i}/{n}"),
+ SearchNoMatch => ("No match","일치 항목 없음"),
+ SearchWrapped => ("Search wrapped","처음부터 다시 검색"),
+ FilterPrompt => ("Filter","필터"),
+ FilterActive => ("Filter: {q} (Esc to clear)","필터: {q} (Esc로 해제)"),
+ SaveTitle => ("Save logs","로그 저장"),
+ SaveContainer => ("Container","컨테이너"),
+ SaveSource => ("Source","범위"),
+ SaveBuffer => ("Buffer ({n} lines)","화면 버퍼 ({n}줄)"),
+ SaveFull => ("Full log","전체 로그"),
+ SavePath => ("Path","경로"),
+ SaveTimestamps => ("Timestamps","타임스탬프"),
+ SaveSave => ("Save","저장"),
+ SaveOverwrite => ("Overwrite","덮어쓰기"),
+ SaveDone => ("Saved logs to {path}","로그를 {path}에 저장했습니다"),
+ SaveFailed => ("Failed to save logs: {err}","로그 저장 실패: {err}"),
+ OpStart => ("Start","시작"),
+ OpStop => ("Stop","중지"),
+ OpRestart => ("Restart","재시작"),
+ OpKill => ("Kill","강제 종료"),
+ OpUp => ("Up","올리기"),
+ OpDown => ("Down","내리기"),
+ OpPull => ("Pull","이미지 받기"),
+ OpShell => ("Shell","셸"),
+ ConfirmStopContainer => ("Stop container \"{name}\"?","컨테이너 \"{name}\"을(를) 중지할까요?"),
+ ConfirmRestartContainer => ("Restart container \"{name}\"?","컨테이너 \"{name}\"을(를) 재시작할까요?"),
+ ConfirmKillContainer => ("Force kill container \"{name}\"? Unsaved data may be lost.","컨테이너 \"{name}\"을(를) 강제 종료할까요? 저장되지 않은 데이터가 손실될 수 있습니다."),
+ ConfirmProjectOp => ("{op} all containers in project \"{name}\"?","프로젝트 \"{name}\"의 모든 컨테이너를 {op}할까요?"),
+ ConfirmProjectList => ("({n} containers: {list})","(컨테이너 {n}개: {list})"),
+ ConfirmMore => ("and {n} more","외 {n}개"),
+ ConfirmDown => ("Run \"docker compose down\" for \"{name}\"? Containers and networks will be removed (volumes are kept).","\"{name}\"에 \"docker compose down\"을 실행할까요? 컨테이너와 네트워크가 삭제됩니다(볼륨은 유지)."),
+ ConfirmUp => ("Run \"docker compose up -d\" for \"{name}\"?","\"{name}\"에 \"docker compose up -d\"를 실행할까요?"),
+ ConfirmPull => ("Pull latest images for \"{name}\"? Running containers are not restarted.","\"{name}\"의 최신 이미지를 받을까요? 실행 중인 컨테이너는 재시작되지 않습니다."),
+ ConfirmQuitJobs => ("{n} operation(s) still running. Quit and cancel them?","실행 중인 작업이 {n}개 있습니다. 종료하고 작업을 취소할까요?"),
+ ConfirmResetSettings => ("Reset all settings to defaults?","모든 설정을 기본값으로 되돌릴까요?"),
+ JobTitle => ("Operations","작업"),
+ JobRunning => ("running","실행 중"),
+ JobOk => ("ok","완료"),
+ JobFailed => ("failed","실패"),
+ JobCancelled => ("cancelled","취소됨"),
+ JobBusy => ("Another operation is running on {name}","{name}에서 다른 작업이 실행 중입니다"),
+ JobDone => ("{op} {name} ({dur})","{name} {op} 완료 ({dur})"),
+ JobFail => ("{op} {name} failed: {err} — J: show output","{name} {op} 실패: {err} — J: 출력 보기"),
+ JobCancelHint => ("c Cancel job","c 작업 취소"),
+ ToastSelectContainer => ("Select a container","컨테이너를 선택하세요"),
+ ToastSelectProject => ("Select a compose project","Compose 프로젝트를 선택하세요"),
+ ToastNotRunning => ("Container is not running","컨테이너가 실행 중이 아닙니다"),
+ ToastComposeUnavailable => ("docker compose is not available","docker compose를 사용할 수 없습니다"),
+ ToastDockerCliMissing => ("docker CLI not found in PATH","PATH에서 docker CLI를 찾을 수 없습니다"),
+ ToastFilesMissing => ("Compose files not found: {path}","Compose 파일이 없습니다: {path}"),
+ ToastGhostOnlyUp => ("Project is down — only Up is available","내려간 프로젝트입니다 — 올리기만 가능합니다"),
+ ToastContainerGone => ("Container no longer exists","컨테이너가 더 이상 존재하지 않습니다"),
+ ToastDisconnected => ("Not connected to Docker","Docker에 연결되어 있지 않습니다"),
+ ToastMouseOn => ("Mouse enabled","마우스 켜짐"),
+ ToastMouseOff => ("Mouse disabled — terminal text selection available","마우스 꺼짐 — 터미널 텍스트 선택 가능"),
+ ConnConnecting => ("Connecting to Docker…","Docker에 연결 중…"),
+ ConnRetrying => ("Disconnected from Docker — retrying in {s}s","Docker 연결 끊김 — {s}초 후 재시도"),
+ ConnConnected => ("Connected to Docker {ver}","Docker {ver}에 연결됨"),
+ HistoryTitle => ("History","작업 이력"),
+ HistoryEmpty => ("No activity yet","아직 기록이 없습니다"),
+ AlertDied => ("{name} died (exit {code})","{name} 비정상 종료 (exit {code})"),
+ AlertOom => ("{name} was killed: out of memory","{name}이(가) 메모리 부족으로 종료됨"),
+ AlertUnhealthy => ("{name} is unhealthy","{name} 상태 이상(unhealthy)"),
+ AlertRecovered => ("{name} is healthy again","{name} 정상(healthy)으로 복구됨"),
+ ShellBanner => ("[dcm] {name}: type \"exit\" to return to dcm","[dcm] {name}: \"exit\"를 입력하면 dcm으로 돌아갑니다"),
+ ShellPressEnter => ("[dcm] Press Enter to return","[dcm] Enter를 누르면 돌아갑니다"),
+ ShellExited => ("Shell exited ({code})","셸 종료 ({code})"),
+ ShellFailed => ("Failed to start shell: {err}","셸 실행 실패: {err}"),
+ SettingsTitle => ("Settings","환경설정"),
+ SettingsLanguage => ("Language","언어"),
+ SettingsMouse => ("Mouse support","마우스 지원"),
+ SettingsRefresh => ("Refresh interval","새로고침 주기"),
+ SettingsStats => ("Resource stats","리소스 통계"),
+ SettingsLogTail => ("Log tail lines","초기 로그 줄 수"),
+ SettingsLogBuffer => ("Log buffer lines","로그 버퍼 줄 수"),
+ SettingsLogTs => ("Log timestamps","로그 타임스탬프"),
+ SettingsLogWrap => ("Log wrap","로그 줄바꿈"),
+ SettingsLogAnsi => ("Log colors","로그 색상"),
+ SettingsAnsiRender => ("Render","표시"),
+ SettingsAnsiStrip => ("Strip","제거"),
+ SettingsShell => ("Shell","셸"),
+ SettingsShellCustom => ("custom: {list}","사용자 지정: {list}"),
+ SettingsPassTerm => ("Pass TERM to shell","셸에 TERM 전달"),
+ SettingsMask => ("Mask secrets","비밀값 가리기"),
+ SettingsOneoff => ("Show one-off containers","일회성 컨테이너 표시"),
+ SettingsReset => ("Reset to defaults","기본값으로 초기화"),
+ SettingsSaved => ("Saved to {path}","{path}에 저장됨"),
+ SettingsSaveFailed => ("Failed to save settings: {err}","설정 저장 실패: {err}"),
+ LangEn => ("English","English"),
+ LangKo => ("한국어","한국어"),
+ HelpTitle => ("Help","도움말"),
+ HelpGlobal => ("Global","전역"),
+ HelpList => ("Project list","프로젝트 목록"),
+ HelpLogs => ("Log view","로그 보기"),
+ HelpDetail => ("Detail panel","상세 패널"),
+ HelpMouse => ("Mouse","마우스"),
+ HelpMouseSelectTip => ("To select text: Shift+drag, or press M to disable mouse","텍스트 선택: Shift+드래그, 또는 M으로 마우스 끄기"),
+ HelpConfigPath => ("Config file: {path}","설정 파일: {path}"),
+ HelpLogPath => ("Log file: {path}","로그 파일: {path}"),
+ ActStart => ("Start","시작"),
+ ActStop => ("Stop","중지"),
+ ActRestart => ("Restart","재시작"),
+ ActKill => ("Kill","강제종료"),
+ ActShell => ("Shell","셸"),
+ ActLogs => ("Logs","로그"),
+ ActFilter => ("Filter","필터"),
+ ActSort => ("Sort","정렬"),
+ ActSettings => ("Settings","설정"),
+ ActHelp => ("Help","도움말"),
+ ActUp => ("Up","올리기"),
+ ActDown => ("Down","내리기"),
+ ActPull => ("Pull","받기"),
+ ActYaml => ("YAML","YAML"),
+ ActFollow => ("Follow","따라가기"),
+ ActSearch => ("Search","검색"),
+ ActNext => ("Next","다음"),
+ ActTime => ("Time","시간"),
+ ActWrap => ("Wrap","줄바꿈"),
+ ActSave => ("Save","저장"),
+ ActClear => ("Clear","지우기"),
+ ActZoom => ("Zoom","확대"),
+ ActBack => ("Back","뒤로"),
+ ActList => ("List","목록"),
+ ActTab => ("Tab","탭"),
+ ActReveal => ("Reveal","값 보기"),
+ StartSocketMissing => ("Docker socket not found at {path}. Is the Docker daemon running?","Docker 소켓 {path}이(가) 없습니다. Docker 데몬이 실행 중인지 확인하세요."),
+ StartPermission => ("Permission denied on {path}. Run: sudo usermod -aG docker $USER (then log in again)","{path} 접근 권한이 없습니다. sudo usermod -aG docker $USER 실행 후 다시 로그인하세요."),
+ StartPermissionMacos => ("Permission denied on {path}. Check socket permissions and Docker runtime settings.","{path} 접근 권한이 없습니다. 소켓 권한과 Docker 런타임 설정을 확인하세요."),
+ StartUnsupportedHost => ("Remote Docker hosts are not supported (DOCKER_HOST={host})","원격 Docker 호스트는 지원하지 않습니다 (DOCKER_HOST={host})"),
+ StartOther => ("Failed to connect to Docker: {err} (try --log-level debug)","Docker 연결 실패: {err} (--log-level debug로 자세히 확인)"),
+ SumEngine => ("Docker {ver}","Docker {ver}"),
+ ConfigSaveFailed => ("Could not save settings: {err}","설정을 저장할 수 없습니다: {err}"),
+ JobHint => ("j/k Select  PgUp/PgDn Output  c Cancel job  Esc Close","j/k 선택  PgUp/PgDn 출력  c 작업 취소  Esc 닫기"),
+ JobEmpty => ("No operations yet","아직 작업이 없습니다"),
+ DialogHint => ("Tab Switch  Enter Select  Esc Cancel","Tab 이동  Enter 선택  Esc 취소"),
+ ScrollHint => ("j/k Scroll  Esc Close","j/k 스크롤  Esc 닫기"),
+ LogsWrap => ("wrap","줄바꿈"),
+ LogsTime => ("ts","시각"),
+ SaveHint => ("Tab Next  Space Toggle  Enter Save  Esc Cancel","Tab 이동  Space 변경  Enter 저장  Esc 취소"),
+ InfoId => ("ID","ID"),
+ InfoFinished => ("Finished","종료 시각"),
+ InfoExit => ("Exit code","종료 코드"),
+ InfoHide => ("(v: hide)","(v: 가리기)"),
+ InfoCollapse => ("(L: collapse)","(L: 접기)"),
+ InfoOom => ("Out of memory","메모리 부족"),
+ ShellMissing => ("dcm: no shell found","dcm: 사용 가능한 셸이 없습니다"),
+ WorkerFailed => ("Worker {name} stopped after three retries","{name} 작업자가 세 번 재시도한 뒤 중지되었습니다"),
+ DebugPanic => ("Terminal recovery test","터미널 복구 테스트"),
+}
+pub fn tr(lang: Lang, key: Key) -> &'static str {
+    match lang {
+        Lang::En => en::get(key),
+        Lang::Ko => ko::get(key).unwrap_or_else(|| en::get(key)),
+    }
+}
+pub fn trf(lang: Lang, key: Key, args: &[(&str, &str)]) -> String {
+    let mut rest = tr(lang, key);
+    let mut out = String::new();
+    while let Some((prefix, tail)) = rest.split_once('{') {
+        let Some((name, suffix)) = tail.split_once('}') else {
+            break;
+        };
+        out.push_str(prefix);
+        if let Some((_, value)) = args.iter().find(|(k, _)| *k == name) {
+            out.push_str(value)
+        } else {
+            out.push('{');
+            out.push_str(name);
+            out.push('}')
+        }
+        rest = suffix;
+    }
+    out.push_str(rest);
+    out
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn i18n_ko_complete() {
+        for &k in ALL {
+            assert!(ko::get(k).is_some(), "{k:?}");
+            assert!(!en::get(k).is_empty())
+        }
+    }
+    #[test]
+    fn i18n_placeholders_match() {
+        fn names(s: &str) -> std::collections::BTreeSet<&str> {
+            s.split('{')
+                .skip(1)
+                .map(|p| p.split_once('}').unwrap().0)
+                .collect()
+        }
+        for &k in ALL {
+            assert_eq!(names(en::get(k)), names(tr(Lang::Ko, k)), "{k:?}")
+        }
+    }
+    #[test]
+    fn format_once() {
+        assert_eq!(
+            trf(Lang::En, Key::UiTooSmall, &[("w", "{h}"), ("h", "24")]),
+            "Terminal too small: {h}×24 (need 80×24)"
+        )
+    }
+}

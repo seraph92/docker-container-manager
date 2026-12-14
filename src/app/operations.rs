@@ -1,0 +1,439 @@
+use super::{tree::TreeSel, *};
+use crate::jobs::{Job, JobMsg, Op, Request, Status};
+use chrono::{DateTime, Local};
+use std::collections::{HashMap, VecDeque};
+
+pub enum Modal {
+    Settings(usize),
+    Reset(bool),
+    Help(usize),
+    Save(super::logbuf::SaveForm),
+    Confirm {
+        request: Option<Request>,
+        cancel: bool,
+    },
+    Jobs {
+        index: usize,
+        offset: usize,
+    },
+    History(usize),
+}
+#[derive(Default)]
+pub struct Operations {
+    pub jobs: VecDeque<Job>,
+    pub history: VecDeque<String>,
+    pub unseen: usize,
+    pub docker: bool,
+    pub compose: Option<String>,
+    pub frame: usize,
+    sequence: u64,
+    expected: HashMap<String, i64>,
+    alerts: HashMap<(String, &'static str), i64>,
+    health: HashMap<String, Health>,
+}
+impl Operations {
+    pub fn history(&mut self, now: DateTime<Local>, text: String) {
+        self.history
+            .push_front(format!("{}  {text}", now.format("%H:%M:%S")));
+        self.history.truncate(500)
+    }
+    pub fn running(&self) -> impl Iterator<Item = &Job> {
+        self.jobs.iter().filter(|j| j.status == Status::Running)
+    }
+    pub fn spinner(&self) -> &'static str {
+        ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][self.frame % 10]
+    }
+    pub fn observe(&mut self, items: &[ContainerInfo]) {
+        self.health = items
+            .iter()
+            .filter(|c| c.health != Health::None)
+            .map(|c| (c.id.clone(), c.health))
+            .collect();
+    }
+    pub fn alert(
+        &mut self,
+        event: DockerEvent,
+        lang: crate::i18n::Lang,
+        now: DateTime<Local>,
+    ) -> Option<String> {
+        use DockerEvent::*;
+        let stamp = now.timestamp();
+        self.expected.retain(|_, t| stamp - *t < 60);
+        self.alerts.retain(|_, t| stamp - *t < 30);
+        let (id, name, key, code) = match event {
+            ContainerOom { id, name } => (id, name, Key::AlertOom, None),
+            ContainerDied {
+                id,
+                name,
+                exit_code,
+            } if self.expected.remove(&id).is_none() => (id, name, Key::AlertDied, exit_code),
+            HealthChanged { id, name, health } => {
+                let old = self.health.insert(id.clone(), health);
+                match health {
+                    Health::Unhealthy => (id, name, Key::AlertUnhealthy, None),
+                    Health::Healthy if old == Some(Health::Unhealthy) => {
+                        (id, name, Key::AlertRecovered, None)
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let symbol = if matches!(key, Key::AlertRecovered) {
+            "ℹ"
+        } else {
+            "⚠"
+        };
+        let text = format!(
+            "{symbol} {}",
+            trf(
+                lang,
+                key,
+                &[
+                    ("name", &name),
+                    ("code", &code.map_or("?".into(), |v| v.to_string()))
+                ]
+            )
+        );
+        self.history(now, text.clone());
+        self.unseen += 1;
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            self.alerts.entry((id, crate::i18n::en::get(key)))
+        {
+            entry.insert(stamp);
+            Some(text)
+        } else {
+            None
+        }
+    }
+}
+impl AppState {
+    pub fn request(&self, op: Op) -> Result<Request, String> {
+        let lang = self.config.general.language;
+        let msg = |k| tr(lang, k).to_owned();
+        if self.retry.is_some() {
+            return Err(msg(Key::ToastDisconnected));
+        }
+        let target = self
+            .tree
+            .selected
+            .clone()
+            .ok_or_else(|| msg(Key::ToastSelectContainer))?;
+        let req = match &target {
+            TreeSel::Project(ProjectKey::Compose(name)) => {
+                if op == Op::Kill {
+                    return Err(msg(Key::ToastSelectContainer));
+                }
+                let p = self
+                    .tree
+                    .project(&ProjectKey::Compose(name.clone()))
+                    .ok_or_else(|| msg(Key::ToastSelectProject))?;
+                if !self.ops.docker {
+                    return Err(msg(Key::ToastDockerCliMissing));
+                }
+                if self.ops.compose.is_none() {
+                    return Err(msg(Key::ToastComposeUnavailable));
+                }
+                if !p.files_ok {
+                    return Err(trf(
+                        lang,
+                        Key::ToastFilesMissing,
+                        &[(
+                            "path",
+                            &p.missing
+                                .first()
+                                .or(p.working_dir.as_ref())
+                                .map_or_else(|| name.clone(), |p| p.display().to_string()),
+                        )],
+                    ));
+                }
+                if p.ghost && op != Op::Up {
+                    return Err(msg(Key::ToastGhostOnlyUp));
+                }
+                Request {
+                    target: target.clone(),
+                    op,
+                    name: name.clone(),
+                    project: Some(p.key.clone()),
+                    ids: p.containers.clone(),
+                    dir: p.working_dir.clone(),
+                    files: p.config_files.clone(),
+                }
+            }
+            TreeSel::Project(_) => return Err(msg(Key::ToastSelectProject)),
+            TreeSel::Container(id) => {
+                if matches!(op, Op::Up | Op::Down | Op::Pull) {
+                    return Err(msg(Key::ToastSelectProject));
+                }
+                let c = self
+                    .tree
+                    .items
+                    .get(id)
+                    .ok_or_else(|| msg(Key::ToastContainerGone))?;
+                if op == Op::Kill && c.state != ContainerState::Running {
+                    return Err(msg(Key::ToastNotRunning));
+                }
+                Request {
+                    target: target.clone(),
+                    op,
+                    name: c.name.clone(),
+                    project: c
+                        .compose
+                        .as_ref()
+                        .map(|m| ProjectKey::Compose(m.project.clone())),
+                    ids: vec![id.clone()],
+                    dir: None,
+                    files: vec![],
+                }
+            }
+        };
+        self.available(&req)?;
+        Ok(req)
+    }
+    fn available(&self, req: &Request) -> Result<(), String> {
+        if self
+            .ops
+            .running()
+            .any(|j| j.req.conflicts(&req.target, req.project.as_ref()))
+        {
+            Err(trf(
+                self.config.general.language,
+                Key::JobBusy,
+                &[("name", &req.name)],
+            ))
+        } else {
+            Ok(())
+        }
+    }
+    pub fn propose(&mut self, op: Op) -> Vec<Effect> {
+        match self.request(op) {
+            Ok(req) if op == Op::Start && matches!(req.target, TreeSel::Container(_)) => {
+                return self.start(req);
+            }
+            Ok(req) => {
+                self.modal = Some(Modal::Confirm {
+                    request: Some(req),
+                    cancel: matches!(op, Op::Kill | Op::Down),
+                })
+            }
+            Err(e) => self.notify(e, 4),
+        }
+        vec![]
+    }
+    fn start(&mut self, req: Request) -> Vec<Effect> {
+        if let Err(e) = self.available(&req) {
+            self.notify(e, 4);
+            return vec![];
+        }
+        if self.retry.is_some() {
+            self.notify(
+                tr(self.config.general.language, Key::ToastDisconnected).into(),
+                4,
+            );
+            return vec![];
+        }
+        if matches!(req.op, Op::Stop | Op::Restart | Op::Kill | Op::Down) {
+            for id in &req.ids {
+                self.ops.expected.insert(id.clone(), self.now.timestamp());
+            }
+        }
+        self.ops.sequence += 1;
+        let id = self.ops.sequence;
+        self.ops.jobs.push_front(Job {
+            id,
+            req: req.clone(),
+            status: Status::Running,
+            started: self.now,
+            duration: None,
+            output: VecDeque::new(),
+            unread: false,
+        });
+        while self.ops.jobs.len() > 50 {
+            if let Some(i) = self
+                .ops
+                .jobs
+                .iter()
+                .rposition(|j| j.status != Status::Running)
+            {
+                self.ops.jobs.remove(i);
+            } else {
+                break;
+            }
+        }
+        vec![Effect::Job(id, req)]
+    }
+    pub fn job_msg(&mut self, msg: JobMsg) -> Vec<Effect> {
+        let id = match &msg {
+            JobMsg::Output(id, ..) | JobMsg::Finished(id, _) => *id,
+        };
+        let Some(job) = self
+            .ops
+            .jobs
+            .iter_mut()
+            .find(|j| j.id == id && j.status == Status::Running)
+        else {
+            return vec![];
+        };
+        self.dirty = true;
+        match msg {
+            JobMsg::Output(_, line, err) => {
+                job.output.push_back((line, err));
+                if job.output.len() > 5000 {
+                    job.output.pop_front();
+                }
+                vec![]
+            }
+            JobMsg::Finished(_, status) => {
+                let l = self.config.general.language;
+                let dur = (self.now - job.started).num_milliseconds().max(0) as f64 / 1000.;
+                let op = tr(l, job.req.op.key());
+                let name = &job.req.name;
+                let text = match &status {
+                    Status::Succeeded => format!(
+                        "✔ {}",
+                        trf(
+                            l,
+                            Key::JobDone,
+                            &[("op", op), ("name", name), ("dur", &format!("{dur:.1}s"))]
+                        )
+                    ),
+                    Status::Cancelled => format!("– {op} {name} · {}", tr(l, Key::JobCancelled)),
+                    Status::Failed(err) => {
+                        job.unread = !matches!(self.modal, Some(Modal::Jobs { .. }));
+                        job.output.push_back((err.clone(), true));
+                        if job.output.len() > 5000 {
+                            job.output.pop_front();
+                        }
+                        format!(
+                            "✖ {}",
+                            trf(l, Key::JobFail, &[("op", op), ("name", name), ("err", err)])
+                        )
+                    }
+                    Status::Running => return vec![],
+                };
+                let ok = status == Status::Succeeded;
+                if !ok {
+                    for id in &job.req.ids {
+                        self.ops.expected.remove(id);
+                    }
+                }
+                job.status = status;
+                job.duration = Some(dur);
+                self.ops.history(self.now, text.clone());
+                self.notify(text, if ok { 3 } else { 8 });
+                vec![Effect::Refresh]
+            }
+        }
+    }
+    pub fn modal_key(&mut self, code: KeyCode) -> Vec<Effect> {
+        use KeyCode::*;
+        let Some(mut modal) = self.modal.take() else {
+            return vec![];
+        };
+        if code == Esc {
+            return vec![];
+        }
+        match &mut modal {
+            Modal::Settings(index) => return self.settings_key(*index, code),
+            Modal::Reset(cancel) => match code {
+                Tab | Left | Right => *cancel = !*cancel,
+                Char('n') => return vec![],
+                Enter if *cancel => return vec![],
+                Enter | Char('y') => return self.change(13, 1),
+                _ => {}
+            },
+            Modal::Help(offset) => match code {
+                Char('?') | F(1) => return vec![],
+                Char('j') | Down => {
+                    *offset = (*offset + 1).min(crate::ui::help_lines(self).len().saturating_sub(1))
+                }
+                Char('k') | Up => *offset = offset.saturating_sub(1),
+                _ => {}
+            },
+
+            Modal::Save(_) => {
+                if let Modal::Save(form) = modal {
+                    return self.save_key(form, code);
+                }
+            }
+            Modal::Confirm { request, cancel } => match code {
+                Char('n') => return vec![],
+                Tab | Left | Right => *cancel = !*cancel,
+                Enter if *cancel => return vec![],
+                Enter | Char('y') => {
+                    return match request.take() {
+                        Some(req) => self.start(req),
+                        None => vec![Effect::Exit],
+                    };
+                }
+                _ => {}
+            },
+            Modal::History(offset) => match code {
+                Char('j') | Down => {
+                    *offset = (*offset + 1).min(self.ops.history.len().saturating_sub(1))
+                }
+                Char('k') | Up => *offset = offset.saturating_sub(1),
+                Home | Char('g') => *offset = 0,
+                End | Char('G') => *offset = self.ops.history.len().saturating_sub(1),
+                _ => {}
+            },
+            Modal::Jobs { index, offset } => match code {
+                Char('j') | Down => {
+                    *index = (*index + 1).min(self.ops.jobs.len().saturating_sub(1));
+                    *offset = 0
+                }
+                Char('k') | Up => {
+                    *index = index.saturating_sub(1);
+                    *offset = 0
+                }
+                PageUp => {
+                    *offset =
+                        (*offset + 10).min(self.ops.jobs.get(*index).map_or(0, |j| j.output.len()))
+                }
+                PageDown => *offset = offset.saturating_sub(10),
+                Char('c') => {
+                    if let Some(j) = self.ops.jobs.get(*index)
+                        && j.status == Status::Running
+                        && matches!(j.req.target, TreeSel::Project(_))
+                    {
+                        let id = j.id;
+                        self.modal = Some(modal);
+                        return vec![Effect::Cancel(id)];
+                    }
+                }
+                _ => {}
+            },
+        }
+        self.modal = Some(modal);
+        vec![]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn alerts() {
+        let mut ops = Operations::default();
+        let now = DateTime::UNIX_EPOCH.with_timezone(&Local);
+        let die = || DockerEvent::ContainerDied {
+            id: "a".into(),
+            name: "test".into(),
+            exit_code: Some(2),
+        };
+        let alert = |ops: &mut Operations, seconds| {
+            ops.alert(
+                die(),
+                crate::i18n::Lang::En,
+                now + chrono::Duration::seconds(seconds),
+            )
+        };
+        ops.expected.insert("a".into(), 0);
+        assert!(alert(&mut ops, 59).is_none());
+        ops.expected.insert("a".into(), 0);
+        assert!(alert(&mut ops, 60).is_some());
+        assert!(alert(&mut ops, 89).is_none());
+        assert!(alert(&mut ops, 90).is_some());
+        assert_eq!(ops.history.len(), 3)
+    }
+}

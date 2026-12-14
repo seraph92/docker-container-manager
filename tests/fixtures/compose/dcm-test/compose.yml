@@ -1,0 +1,40 @@
+name: dcm-test
+services:
+  logger:            # stdout/stderr 구분, 고속 스크롤 (FR-G01~G04)
+    image: alpine:3
+    command: sh -c 'i=0; while :; do echo "out $$i"; echo "err $$i" >&2; i=$$((i+1)); sleep 0.2; done'
+  tty:               # TTY 모드 로그 (Console 스트림)
+    image: alpine:3
+    tty: true
+    command: sh -c 'i=0; while :; do printf "tty %d\r\n" $$i; i=$$((i+1)); sleep 1; done'
+  ansi:              # ANSI 색상 (FR-G05)
+    image: alpine:3
+    command: sh -c 'while :; do printf "\033[31mred\033[0m \033[1;32mbold green\033[0m \033[2Kclear-line\n"; sleep 1; done'
+  bash:              # bash 셸 진입 (FR-E01)
+    image: debian:stable-slim
+    command: sleep infinity
+    environment:
+      DB_PASSWORD: should-be-masked
+      PLAIN_VALUE: visible
+  noshell:           # 셸 없는 이미지 (FR-E04)
+    image: registry.k8s.io/pause:3.10
+  crasher:           # 비정상 종료 알림 (FR-H02)
+    image: alpine:3
+    command: sh -c 'sleep 15; exit 3'
+    restart: "no"
+  oom:               # OOM 알림
+    image: alpine:3
+    command: sh -c 'sleep 20; tail /dev/zero'
+    mem_limit: 32m
+    restart: "no"
+  health:            # healthy ↔ unhealthy 전환
+    image: alpine:3
+    command: sh -c 'while :; do touch /tmp/ok; sleep 30; rm -f /tmp/ok; sleep 30; done'
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ok"]
+      interval: 5s
+      retries: 1
+  burn:              # CPU 부하 (M2 AC1) — 필요할 때만: docker compose --profile load up -d
+    image: alpine:3
+    command: sh -c 'while :; do :; done'
+    profiles: ["load"]

@@ -1,0 +1,186 @@
+#[path = "support/fixtures.rs"]
+mod fixtures;
+use dcm::{
+    app::{AppState, Msg, tree::TreeSel, update},
+    docker::*,
+    i18n::Lang,
+    input::{edit::Edit, keymap::Action},
+    ui::{self, hitmap::HitMap},
+};
+use ratatui::{Terminal, backend::TestBackend};
+fn render(s: &AppState, w: u16, h: u16) -> String {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ui::draw(f, s, &mut HitMap::default()))
+        .unwrap();
+    term.backend().to_string()
+}
+#[test]
+fn snapshots() {
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(80, 24), (120, 30)] {
+            let mut s = fixtures::state(lang);
+            for (i, name) in ["project", "container"].into_iter().enumerate() {
+                s.tree.select(i);
+                insta::assert_snapshot!(format!("{name}_{lang:?}_{w}"), render(&s, w, h));
+            }
+            update(&mut s, Msg::Action(Action::Op(dcm::jobs::Op::Kill)));
+            insta::assert_snapshot!(format!("confirm_{lang:?}_{w}"), render(&s, w, h));
+            s.modal = None;
+            update(&mut s, Msg::Action(Action::Logs));
+            s.logs.width = 58;
+            s.logs.height = 6;
+            let session = s.logs.session;
+            update(
+                &mut s,
+                Msg::Log(logs::LogMsg::Lines(
+                    session,
+                    vec![
+                        logs::LogLine::parse("out 1", LogStream::Stdout),
+                        logs::LogLine::parse("err 1", LogStream::Stderr),
+                    ],
+                )),
+            );
+            insta::assert_snapshot!(format!("logs_{lang:?}_{w}"), render(&s, w, h));
+            s.logs.edit = Some(Edit::new("err".into()));
+            insta::assert_snapshot!(format!("search_{lang:?}_{w}"), render(&s, w, h));
+        }
+        insta::assert_snapshot!(
+            format!("small_{lang:?}"),
+            render(&fixtures::state(lang), 79, 24)
+        );
+    }
+}
+#[test]
+fn tree() {
+    let mut s = fixtures::state(Lang::En);
+    assert_eq!(s.tree.rows.len(), 4);
+    update(&mut s, Msg::Action(Action::Collapse));
+    assert_eq!(s.tree.rows.len(), 3);
+    update(&mut s, Msg::Action(Action::Expand));
+    update(&mut s, Msg::Action(Action::Expand));
+    assert_eq!(s.tree.selected, Some(TreeSel::Container("web01".into())));
+    s.tree.filter = Edit::new("WEB".into());
+    s.tree.rebuild(&s.config, 0);
+    assert_eq!(s.tree.rows.len(), 2);
+    update(&mut s, Msg::Action(Action::Back));
+    assert_eq!(s.tree.rows.len(), 4);
+    let items = vec![s.tree.items["standalone"].clone()];
+    let projects = group::group(&items, &s.tree.projects, &group::Local);
+    s.tree.refresh(items, projects, &s.config);
+    assert_eq!(
+        s.tree.selected,
+        Some(TreeSel::Project(ProjectKey::Compose("demo".into())))
+    );
+    assert!(s.tree.projects[0].ghost);
+}
+#[test]
+fn controls() {
+    use dcm::{
+        app::{Effect, operations::Modal},
+        jobs::Op,
+    };
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+    let mut s = fixtures::state(Lang::En);
+    s.ops.docker = true;
+    s.ops.compose = Some("5".into());
+    s.tree.projects[0].files_ok = true;
+    update(&mut s, Msg::Action(Action::Op(Op::Down)));
+    assert!(matches!(s.modal, Some(Modal::Confirm { cancel: true, .. })));
+    let key = |code| Msg::Input(Event::Key(KeyEvent::from(code)));
+    assert!(update(&mut s, key(KeyCode::Enter)).is_empty());
+    s.tree.select(1);
+    update(&mut s, Msg::Action(Action::Op(Op::Kill)));
+    assert!(matches!(s.modal, Some(Modal::Confirm { cancel: true, .. })));
+    update(&mut s, key(KeyCode::Esc));
+    update(&mut s, Msg::Action(Action::Op(Op::Stop)));
+    assert!(matches!(
+        s.modal,
+        Some(Modal::Confirm { cancel: false, .. })
+    ));
+    assert!(matches!(
+        update(&mut s, key(KeyCode::Enter)).as_slice(),
+        [Effect::Job(..)]
+    ));
+    s.tree.select(0);
+    assert!(s.request(Op::Restart).is_err());
+    s.ops.jobs.clear();
+    update(&mut s, Msg::Action(Action::Op(Op::Pull)));
+    update(&mut s, key(KeyCode::Char('y')));
+    s.tree.select(1);
+    assert!(s.request(Op::Stop).is_err());
+    update(&mut s, Msg::Action(Action::Quit));
+    assert!(matches!(
+        s.modal,
+        Some(Modal::Confirm { request: None, .. })
+    ));
+}
+
+#[test]
+fn log_sessions() {
+    let mut s = fixtures::state(Lang::En);
+    s.tree.select(1);
+    update(&mut s, Msg::Action(Action::Logs));
+    let stale = s.logs.session;
+    update(&mut s, Msg::Action(Action::Focus));
+    update(&mut s, Msg::Action(Action::Last));
+    assert!(s.logs.session > stale);
+    update(
+        &mut s,
+        Msg::Log(logs::LogMsg::Lines(
+            stale,
+            vec![logs::LogLine::parse("old", LogStream::Stdout)],
+        )),
+    );
+    assert!(s.logs.buf.lines.is_empty());
+}
+#[test]
+fn settings_layouts() {
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(80, 24), (100, 30), (120, 30), (140, 40)] {
+            let mut s = fixtures::state(lang);
+            if w == 100 || w == 140 {
+                insta::assert_snapshot!(format!("wide_{lang:?}_{w}"), render(&s, w, h))
+            }
+            update(&mut s, Msg::Action(Action::Settings));
+            insta::assert_snapshot!(format!("settings_{lang:?}_{w}"), render(&s, w, h));
+            s.no_color = true;
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| ui::draw(f, &s, &mut HitMap::default()))
+                .unwrap();
+            assert!(
+                term.backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .all(|c| c.fg == ratatui::style::Color::Reset
+                        && c.bg == ratatui::style::Color::Reset)
+            );
+        }
+    }
+}
+
+#[test]
+fn scrolled_mouse_selection() {
+    use dcm::input::mouse::Gesture;
+    use ratatui::layout::Position;
+    let mut s = fixtures::state(Lang::Ko);
+    let base = s.tree.items["standalone"].clone();
+    let items = (0..22)
+        .map(|i| ContainerInfo {
+            id: format!("{i:02}"),
+            name: format!("한글-{i:02}"),
+            ..base.clone()
+        })
+        .collect::<Vec<_>>();
+    let projects = group::group(&items, &[], &group::Local);
+    s.tree.refresh(items, projects, &s.config);
+    s.tree.select(22);
+    let mut hits = HitMap::default();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| ui::draw(f, &s, &mut hits)).unwrap();
+    let hit = hits.hit(Position::new(7, 3)).unwrap();
+    let wanted = s.tree.rows[s.tree.offset].clone();
+    s.tree.rows.swap(0, s.tree.offset);
+    update(&mut s, Msg::Mouse(Gesture::Click(hit, false)));
+    assert_eq!(s.tree.selected, Some(wanted));
+}
