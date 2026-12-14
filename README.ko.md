@@ -8,7 +8,7 @@ Linux 서버와 macOS에서 Docker 컨테이너를 Compose 프로젝트별로 �
 
 ## 화면 미리보기
 
-![dcm TUI screenshot](docs/images/screenshot.svg)
+![dcm TUI screenshot](docs/images/screenshot.png)
 
 ## 주요 기능
 

@@ -8,7 +8,7 @@ For a complete walkthrough, see the [User Manual](docs/user-manual.md).
 
 ## Screenshot
 
-![dcm TUI screenshot](docs/images/screenshot.svg)
+![dcm TUI screenshot](docs/images/screenshot.png)
 
 ## Features
 
