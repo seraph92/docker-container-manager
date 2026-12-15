@@ -291,5 +291,78 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
             }
             f.render_widget(Line::from(tr(l, Key::JobHint)).centered().dark_gray(), hint)
         }
+        Modal::EditError { text, scroll, .. } => {
+            let area = popup(f, hits, tr(l, Key::EditInvalid), 76, 18);
+            let [body, hint] = Layout::vertical([Min(0), Length(1)]).areas(area);
+            let lines: Vec<_> = text
+                .lines()
+                .skip(*scroll)
+                .map(|line| Line::from(line.to_owned()).red())
+                .collect();
+            f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
+            f.render_widget(
+                Line::from(tr(l, Key::EditInvalidKeys))
+                    .centered()
+                    .dark_gray(),
+                hint,
+            );
+        }
+        Modal::Deploy {
+            req,
+            file,
+            diff,
+            no_changes,
+            reveal,
+            scroll,
+        } => {
+            let title = trf(l, Key::DeployTitle, &[("name", &req.name), ("file", file)]);
+            let area = popup(f, hits, &title, 76, 20);
+            let [body, hint] = Layout::vertical([Min(0), Length(1)]).areas(area);
+            let mask = s.config.security.mask_env && !*reveal;
+            let patterns = &s.config.security.mask_patterns;
+            let lines: Vec<Line<'static>> = if *no_changes {
+                vec![Line::from(tr(l, Key::EditNoChanges)).dark_gray()]
+            } else if let Some(items) = diff {
+                use crate::diff::DiffLine;
+                items
+                    .iter()
+                    .skip(*scroll)
+                    .map(|item| match item {
+                        DiffLine::Same(text) => {
+                            let shown = if mask {
+                                crate::diff::mask_line(text, patterns)
+                            } else {
+                                text.clone()
+                            };
+                            Line::from(format!("  {shown}"))
+                        }
+                        DiffLine::Add(text) => {
+                            let shown = if mask {
+                                crate::diff::mask_line(text, patterns)
+                            } else {
+                                text.clone()
+                            };
+                            Line::from(format!("+ {shown}")).green()
+                        }
+                        DiffLine::Del(text) => {
+                            let shown = if mask {
+                                crate::diff::mask_line(text, patterns)
+                            } else {
+                                text.clone()
+                            };
+                            Line::from(format!("- {shown}")).red()
+                        }
+                        DiffLine::Skip(n) => Line::from(format!("⋯ {n}")).dark_gray(),
+                    })
+                    .collect()
+            } else {
+                vec![Line::from(tr(l, Key::DiffTooLarge)).yellow()]
+            };
+            f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
+            f.render_widget(
+                Line::from(tr(l, Key::DeployKeys)).centered().dark_gray(),
+                hint,
+            );
+        }
     }
 }

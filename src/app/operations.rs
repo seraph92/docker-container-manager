@@ -17,6 +17,19 @@ pub enum Modal {
         offset: usize,
     },
     History(usize),
+    EditError {
+        req: Request,
+        text: String,
+        scroll: usize,
+    },
+    Deploy {
+        req: Request,
+        file: String,
+        diff: Option<Vec<crate::diff::DiffLine>>,
+        no_changes: bool,
+        reveal: bool,
+        scroll: usize,
+    },
 }
 #[derive(Default)]
 pub struct Operations {
@@ -445,6 +458,36 @@ impl AppState {
                         return vec![Effect::Cancel(id)];
                     }
                 }
+                _ => {}
+            },
+            Modal::EditError { req, text, scroll } => match code {
+                Char('e') => return vec![Effect::Editor(req.clone())],
+                Char('j') | Down => {
+                    *scroll = (*scroll + 1).min(text.lines().count().saturating_sub(1))
+                }
+                Char('k') | Up => *scroll = scroll.saturating_sub(1),
+                _ => {}
+            },
+            Modal::Deploy {
+                req,
+                diff,
+                reveal,
+                scroll,
+                ..
+            } => match code {
+                Char('y') | Enter => return self.start(req.clone()),
+                Char('e') => return vec![Effect::Editor(req.clone())],
+                Char('v') => *reveal = !*reveal,
+                Char('j') | Down => {
+                    let max = diff.as_ref().map_or(0, |d| d.len().saturating_sub(1));
+                    *scroll = (*scroll + 1).min(max);
+                }
+                Char('k') | Up => *scroll = scroll.saturating_sub(1),
+                PageDown => {
+                    let max = diff.as_ref().map_or(0, |d| d.len().saturating_sub(1));
+                    *scroll = (*scroll + 10).min(max);
+                }
+                PageUp => *scroll = scroll.saturating_sub(10),
                 _ => {}
             },
         }

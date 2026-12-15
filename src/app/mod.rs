@@ -39,7 +39,7 @@ pub enum Msg {
     Quit,
     Resources(Response<resources::ResultData>),
     Created(io::Result<Request>),
-    Edited(Request, bool),
+    Edited(Request, io::Result<crate::stacks::EditOutcome>),
     Unregistered(io::Result<()>),
     LoginEnded(bool),
     ShellEnded(String, io::Result<i32>),
@@ -250,14 +250,45 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             )
             .into();
         }
-        Msg::Edited(req, valid) => {
-            if valid {
-                s.modal = Some(Modal::Confirm {
-                    request: Some(req),
-                    cancel: true,
-                });
-            } else {
-                s.notify(tr(s.config.general.language, Key::EditFailed).into(), 6)
+        Msg::Edited(req, outcome) => {
+            let l = s.config.general.language;
+            match outcome {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    s.notify(tr(l, Key::EditorNotFound).into(), 6)
+                }
+                Err(e) => s.notify(e.to_string(), 6),
+                Ok(out) if !out.editor_ok => s.notify(tr(l, Key::EditFailed).into(), 6),
+                Ok(out) => match out.check {
+                    Err(text) => {
+                        s.modal = Some(Modal::EditError {
+                            req,
+                            text,
+                            scroll: 0,
+                        })
+                    }
+                    Ok(()) => {
+                        let file = req
+                            .files
+                            .first()
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "compose.yml".into());
+                        let no_changes = out.before.is_some() && out.before == out.after;
+                        let diff = match (out.before.as_deref(), out.after.as_deref()) {
+                            (Some(a), Some(b)) if a != b => crate::diff::lines(a, b),
+                            (Some(_), Some(_)) => Some(vec![]),
+                            _ => None,
+                        };
+                        s.modal = Some(Modal::Deploy {
+                            req,
+                            file,
+                            diff,
+                            no_changes,
+                            reveal: false,
+                            scroll: 0,
+                        });
+                    }
+                },
             }
         }
         Msg::Unregistered(result) => {

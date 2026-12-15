@@ -6,8 +6,7 @@ use crate::{
 };
 use ratatui::text::Line;
 fn masked(key: &str, patterns: &[String]) -> bool {
-    let key = key.to_uppercase();
-    patterns.iter().any(|p| key.contains(&p.to_uppercase()))
+    crate::text::is_secret_key(key, patterns)
 }
 fn section(label: &str) -> Line<'static> {
     Line::from(format!("── {label} ──")).cyan().bold()

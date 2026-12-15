@@ -205,10 +205,32 @@ fn phase_two_controls() {
             [Effect::Editor(_)]
         ));
         let req = s.request(Op::Up).unwrap();
-        update(&mut s, Msg::Edited(req.clone(), false));
+        update(
+            &mut s,
+            Msg::Edited(
+                req.clone(),
+                Ok(dcm::stacks::EditOutcome {
+                    editor_ok: false,
+                    before: None,
+                    after: None,
+                    check: Ok(()),
+                }),
+            ),
+        );
         assert!(s.modal.is_none());
-        update(&mut s, Msg::Edited(req, true));
-        assert!(matches!(s.modal, Some(Modal::Confirm { cancel: true, .. })));
+        update(
+            &mut s,
+            Msg::Edited(
+                req,
+                Ok(dcm::stacks::EditOutcome {
+                    editor_ok: true,
+                    before: Some("a\n".into()),
+                    after: Some("b\n".into()),
+                    check: Ok(()),
+                }),
+            ),
+        );
+        assert!(matches!(s.modal, Some(Modal::Deploy { .. })));
         update(&mut s, key(Esc));
         assert!(matches!(
             update(&mut s, key(F(5))).as_slice(),
@@ -412,4 +434,52 @@ fn volume_creation_and_registry_login_require_confirmation() {
     );
     update(&mut s, Msg::LoginEnded(true));
     assert!(s.tools.login.is_none());
+}
+
+#[test]
+fn edit_deploy_and_error_modals() {
+    use dcm::{
+        jobs::{Op, Request},
+        stacks::EditOutcome,
+    };
+    let req = Request {
+        target: TreeSel::Project(ProjectKey::Compose("demo".into())),
+        name: "demo".into(),
+        op: Op::Up,
+        service: None,
+        project: Some(ProjectKey::Compose("demo".into())),
+        ids: vec![],
+        dir: Some("/demo".into()),
+        files: vec!["/demo/compose.yml".into()],
+    };
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        update(
+            &mut s,
+            Msg::Edited(
+                req.clone(),
+                Ok(EditOutcome {
+                    editor_ok: true,
+                    before: Some("services:\n  web:\n    image: alpine:3.19\n    environment:\n      - API_TOKEN=old\n".into()),
+                    after: Some("services:\n  web:\n    image: alpine:3.20\n    environment:\n      - API_TOKEN=new\n".into()),
+                    check: Ok(()),
+                }),
+            ),
+        );
+        insta::assert_snapshot!(format!("deploy_{lang:?}_80"), render(&s, 80, 24));
+
+        update(
+            &mut s,
+            Msg::Edited(
+                req.clone(),
+                Ok(EditOutcome {
+                    editor_ok: true,
+                    before: None,
+                    after: None,
+                    check: Err("services.web must be a mapping".into()),
+                }),
+            ),
+        );
+        insta::assert_snapshot!(format!("edit_error_{lang:?}_80"), render(&s, 80, 24));
+    }
 }

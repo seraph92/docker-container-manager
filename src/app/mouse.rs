@@ -105,6 +105,15 @@ impl AppState {
                                     .saturating_add_signed(-n)
                                     .min(self.ops.jobs.get(*index).map_or(0, |j| j.output.len()))
                             }
+                            Modal::EditError { text, scroll, .. } => {
+                                *scroll = scroll
+                                    .saturating_add_signed(n)
+                                    .min(text.lines().count().saturating_sub(1))
+                            }
+                            Modal::Deploy { diff, scroll, .. } => {
+                                let max = diff.as_ref().map_or(0, |d| d.len().saturating_sub(1));
+                                *scroll = scroll.saturating_add_signed(n).min(max)
+                            }
                             _ => {}
                         }
                     }

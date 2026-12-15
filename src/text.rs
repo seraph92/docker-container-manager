@@ -48,6 +48,10 @@ fn bytes() {
 pub fn plain(input: &str) -> String {
     sanitize_ansi(input).1
 }
+pub fn is_secret_key(key: &str, patterns: &[String]) -> bool {
+    let key = key.to_uppercase();
+    patterns.iter().any(|p| key.contains(&p.to_uppercase()))
+}
 pub fn sanitize_ansi(input: &str) -> (String, String) {
     let mut styled = String::new();
     let mut out = String::new();

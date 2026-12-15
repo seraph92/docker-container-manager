@@ -118,6 +118,11 @@ where
     })
 }
 
+enum SuspendResult {
+    Code(io::Result<i32>),
+    Edit(io::Result<crate::stacks::EditOutcome>),
+}
+
 impl Runtime {
     pub fn flush_history(&self, state: &mut AppState) {
         if std::mem::take(&mut state.ops.history_dirty) {
@@ -334,7 +339,7 @@ impl Runtime {
             let _ = self.input.resume();
             match kind {
                 Suspend::Login(_) => update(state, Msg::LoginEnded(false)),
-                Suspend::Editor(req) => update(state, Msg::ShellEnded(req.name, Err(e))),
+                Suspend::Editor(req) => update(state, Msg::Edited(req, Err(e))),
                 Suspend::Shell(_, name, _) => update(state, Msg::ShellEnded(name, Err(e))),
             };
             return Ok(Flow::Continue);
@@ -346,11 +351,11 @@ impl Runtime {
         let result = {
             let child = async {
                 match &kind {
-                    Suspend::Login(host) => registry::login(host).await,
-                    Suspend::Editor(req) => {
-                        crate::stacks::edit(req, self.file.socket.as_deref()).await
-                    }
-                    Suspend::Shell(id, name, args) => {
+                    Suspend::Login(host) => SuspendResult::Code(registry::login(host).await),
+                    Suspend::Editor(req) => SuspendResult::Edit(
+                        crate::stacks::edit(req, self.file.socket.as_deref()).await,
+                    ),
+                    Suspend::Shell(id, name, args) => SuspendResult::Code(
                         crate::shell::run(
                             id,
                             name,
@@ -358,8 +363,8 @@ impl Runtime {
                             self.file.socket.as_deref(),
                             args,
                         )
-                        .await
-                    }
+                        .await,
+                    ),
                 }
             };
             tokio::pin!(child);
@@ -393,16 +398,17 @@ impl Runtime {
             let note = trf(lang, Key::JobOutputDropped, &[("n", &n.to_string())]);
             deferred.extend(update(state, Msg::Job(JobMsg::Output(id, note, true))));
         }
-        match kind {
-            Suspend::Login(_) => {
-                deferred.extend(update(state, Msg::LoginEnded(matches!(result, Ok(0)))));
+        match (kind, result) {
+            (Suspend::Login(_), SuspendResult::Code(res)) => {
+                deferred.extend(update(state, Msg::LoginEnded(matches!(res, Ok(0)))));
             }
-            Suspend::Editor(req) => {
-                deferred.extend(update(state, Msg::Edited(req, matches!(result, Ok(0)))));
+            (Suspend::Editor(req), SuspendResult::Edit(res)) => {
+                deferred.extend(update(state, Msg::Edited(req, res)));
             }
-            Suspend::Shell(_, name, _) => {
-                deferred.extend(update(state, Msg::ShellEnded(name, result)));
+            (Suspend::Shell(_, name, _), SuspendResult::Code(res)) => {
+                deferred.extend(update(state, Msg::ShellEnded(name, res)));
             }
+            _ => {}
         }
         for effect in deferred {
             if matches!(
