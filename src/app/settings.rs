@@ -3,13 +3,14 @@ use crate::i18n::Lang;
 #[derive(Default)]
 pub struct Settings {
     pub original_shell: Vec<String>,
+    pub original_editor: String,
     pub lang_changed: bool,
     pub reset: bool,
     pub result: Option<String>,
     pub config_path: PathBuf,
     pub log_path: PathBuf,
 }
-pub const FIELDS: [Key; 15] = [
+pub const FIELDS: [Key; 16] = [
     Key::SettingsLanguage,
     Key::SettingsMouse,
     Key::SettingsRefresh,
@@ -25,6 +26,7 @@ pub const FIELDS: [Key; 15] = [
     Key::SettingsOneoff,
     Key::SettingsLoopCount,
     Key::SettingsLoopWindow,
+    Key::SettingsEditor,
 ];
 fn cycle<T: Eq + Clone>(current: &T, items: &[T], delta: isize) -> T {
     let index = items.iter().position(|v| v == current).unwrap_or_default();
@@ -34,6 +36,12 @@ fn shells() -> Vec<Vec<String>> {
     ["bash sh", "sh", "ash sh", "zsh bash sh"]
         .into_iter()
         .map(|v| v.split_whitespace().map(String::from).collect())
+        .collect()
+}
+fn editors() -> Vec<String> {
+    ["auto", "nano", "vim", "nvim", "vi"]
+        .into_iter()
+        .map(String::from)
         .collect()
 }
 impl AppState {
@@ -86,23 +94,34 @@ impl AppState {
                 )
             },
             format!("{} s", c.alerts.restart_loop_window_secs),
+            if c.general.editor == "auto" {
+                tr(lang, Key::SettingsEditorAuto).into()
+            } else if editors().contains(&c.general.editor) {
+                c.general.editor.clone()
+            } else {
+                trf(
+                    lang,
+                    Key::SettingsEditorCustom,
+                    &[("cmd", &c.general.editor)],
+                )
+            },
         ]
     }
     pub fn settings_key(&mut self, index: usize, code: KeyCode) -> Vec<Effect> {
         use KeyCode::*;
         match code {
-            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 18)),
-            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 17) % 18)),
+            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 19)),
+            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 18) % 19)),
             Char('h' | 'l' | ' ') | Left | Right | Enter => {
-                if index == 17 {
+                if index == 18 {
                     self.modal = None;
                     return vec![];
                 }
-                if index == 16 {
+                if index == 17 {
                     self.modal = Some(Modal::Reset(true));
                     return vec![];
                 }
-                if index == 15 {
+                if index == 16 {
                     self.modal = Some(Modal::Roots {
                         index: 0,
                         add: None,
@@ -185,12 +204,21 @@ impl AppState {
                 c.alerts.restart_loop_window_secs =
                     cycle(&c.alerts.restart_loop_window_secs, &[60, 300, 600], delta)
             }
-            16 => {
+            15 => {
+                let mut list = editors();
+                let original = &self.settings.original_editor;
+                if !original.is_empty() && !list.contains(original) {
+                    list.insert(0, original.clone());
+                }
+                c.general.editor = cycle(&c.general.editor, &list, delta);
+            }
+            17 => {
                 *c = Config::default();
                 self.mouse_changed = true;
                 self.settings.lang_changed = true;
                 self.settings.reset = true;
                 self.settings.original_shell.clear();
+                self.settings.original_editor.clear();
                 self.detail.reveal = false;
                 self.logs.timestamps = c.logs.timestamps;
                 self.logs.wrap = c.logs.wrap
@@ -198,19 +226,19 @@ impl AppState {
             _ => return vec![],
         }
         let mut fx = vec![];
-        if matches!(index, 1 | 16) {
+        if matches!(index, 1 | 17) {
             fx.push(Effect::Capture(c.general.mouse))
         }
-        if matches!(index, 2 | 16) {
+        if matches!(index, 2 | 17) {
             fx.push(Effect::Resync(c.refresh.resync_interval_secs as u64))
         }
-        if matches!(index, 3 | 16) {
+        if matches!(index, 3 | 17) {
             if !c.refresh.stats_enabled {
                 self.tree.stats.clear()
             }
             fx.push(Effect::Stats(StatsCmd::SetEnabled(c.refresh.stats_enabled)))
         }
-        if index == 16 {
+        if index == 17 {
             fx.push(Effect::Roots(c.general.stack_roots.clone()));
         }
         self.tree.rebuild(c, self.tree.index());
@@ -231,9 +259,13 @@ fn cycles() {
     assert_eq!(s.config.shell.candidates, ["bash", "sh"]);
     s.change(9, -1);
     assert_eq!(s.config.shell.candidates, ["custom"]);
+    s.change(15, 1);
+    assert_eq!(s.config.general.editor, "nano");
+    s.change(15, -1);
+    assert_eq!(s.config.general.editor, "auto");
     assert_eq!(s.setting_values().len(), FIELDS.len());
     s.change(0, 1);
     assert_eq!(s.setting_values()[0], "한국어");
-    s.change(16, 1);
+    s.change(17, 1);
     assert_eq!(s.config, Config::default())
 }

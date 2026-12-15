@@ -17,7 +17,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
     let max_rows = area.height.saturating_sub(5) as usize;
     let skip = index
         .saturating_sub(max_rows.saturating_sub(1))
-        .min(16usize.saturating_sub(max_rows));
+        .min(17usize.saturating_sub(max_rows));
     for (i, &key) in FIELDS.iter().enumerate() {
         if i < skip || i >= skip + max_rows {
             continue;
@@ -48,8 +48,8 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
             HitTarget::SettingsArrow(i, 1),
         );
     }
-    if 15 >= skip && 15 < skip + max_rows {
-        let roots_r = row((15 - skip) as u16);
+    if 16 >= skip && 16 < skip + max_rows {
+        let roots_r = row((16 - skip) as u16);
         let roots_label = trf(
             lang,
             Key::SettingsRoots,
@@ -57,18 +57,18 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         );
         let roots_text = Line::from(format!(
             " {} {}   Enter",
-            if index == 15 { "▶" } else { " " },
+            if index == 16 { "▶" } else { " " },
             column(&roots_label, 27),
         ));
         f.render_widget(
-            if index == 15 {
+            if index == 16 {
                 roots_text.reversed()
             } else {
                 roots_text
             },
             roots_r,
         );
-        hits.register(roots_r, HitTarget::SettingsRow(15));
+        hits.register(roots_r, HitTarget::SettingsRow(16));
     }
     let hook_val = tr(
         lang,
@@ -87,9 +87,9 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         row(area.height.saturating_sub(4)),
     );
     let btn_y = area.y + area.height.saturating_sub(3);
-    for (i, label) in [(16, Key::SettingsReset), (17, Key::CommonClose)] {
+    for (i, label) in [(17, Key::SettingsReset), (18, Key::CommonClose)] {
         let r = Rect::new(
-            area.x + if i == 16 { 1 } else { area.width - 25 },
+            area.x + if i == 17 { 1 } else { area.width - 25 },
             btn_y,
             24,
             1,

@@ -296,7 +296,8 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
 ## 13. Phase 3 Features (Editor, Alerts Hook, Service Up/Pull, Remote Docker)
 
 ### Editor (`VISUAL` / `EDITOR`)
-- When editing a Compose file (`m` → `e` or `F3`), `dcm` checks `VISUAL`, `EDITOR`, `nano`, then `vi` in order.
+- When editing a Compose file (`m` → `e` or `F3`), `dcm` uses `general.editor` if configured in Settings (`,`) or `config.toml` (`"auto"`, `"nano"`, `"vim"`, `"nvim"`, `"vi"`, or a custom command).
+- When `general.editor` is `"auto"` (default), `dcm` checks `VISUAL`, `EDITOR`, `nano`, then `vi` in order.
 - `VISUAL` and `EDITOR` values are split on ASCII whitespace only (`code --wait` → `["code", "--wait"]`); shell quotes are not parsed.
 - After saving, `dcm` runs `docker compose config --quiet` and shows either the validation error modal (`e` to edit again) or a secret-masked diff modal before deploying.
 

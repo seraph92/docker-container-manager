@@ -616,6 +616,7 @@ impl SettingsFile {
             self.original.general.language = s.config.general.language
         }
         self.original.general.stack_roots = s.config.general.stack_roots.clone();
+        self.original.general.editor = s.config.general.editor.clone();
         let save_dir = if s.settings.reset {
             Config::default().logs.save_dir
         } else {
@@ -647,6 +648,7 @@ fn init_state(
     state.settings.config_path = file.path.clone();
     state.settings.log_path = file.log_path.clone();
     state.settings.original_shell = state.config.shell.candidates.clone();
+    state.settings.original_editor = state.config.general.editor.clone();
     state.no_color = std::env::var_os("NO_COLOR").is_some();
     let lang = state.config.general.language;
     match warning {

@@ -304,7 +304,8 @@ dcm [옵션]
 ## 13. 편집기·알림 훅·서비스 단위 제어·원격 서버의 Docker 보기
 
 ### 편집기 (`VISUAL` / `EDITOR`)
-- Compose 파일 편집(`m` → `e` 또는 `F3`) 시 `VISUAL` → `EDITOR` → `nano` → `vi` 순으로 편집기를 찾습니다.
+- Compose 파일 편집(`m` → `e` 또는 `F3`) 시 환경설정(`,`) 또는 `config.toml`의 `general.editor` 설정(`"auto"`, `"nano"`, `"vim"`, `"nvim"`, `"vi"` 또는 사용자 지정 명령)을 우선 사용합니다.
+- `general.editor`가 `"auto"`(기본값)이면 `VISUAL` → `EDITOR` → `nano` → `vi` 순으로 편집기를 찾습니다.
 - `VISUAL`과 `EDITOR` 값은 셸을 거치지 않고 ASCII 공백으로만 나눕니다(`code --wait` → `["code", "--wait"]`). 따옴표는 해석하지 않습니다.
 - 편집 후 `docker compose config --quiet`로 검증하며, 오류가 있으면 오류 창(`e`로 다시 편집), 정상이면 비밀값이 마스킹된 diff 배포 확인 창이 열립니다.
 

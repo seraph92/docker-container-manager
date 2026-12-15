@@ -427,7 +427,12 @@ impl Runtime {
                 match &kind {
                     Suspend::Login(host) => SuspendResult::Code(registry::login(host).await),
                     Suspend::Editor(req) => SuspendResult::Edit(
-                        crate::stacks::edit(req, self.file.socket.as_deref()).await,
+                        crate::stacks::edit(
+                            req,
+                            self.file.socket.as_deref(),
+                            &state.config.general.editor,
+                        )
+                        .await,
                     ),
                     Suspend::Shell(id, name, args) => SuspendResult::Code(
                         crate::shell::run(

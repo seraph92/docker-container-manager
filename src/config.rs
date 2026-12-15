@@ -30,7 +30,8 @@ macro_rules! section {
 section!(General {
     stack_roots: Vec<PathBuf> = vec![],
     language: Lang = Lang::En,
-    mouse: bool = true
+    mouse: bool = true,
+    editor: String = "auto".into()
 });
 section!(Refresh {
     resync_interval_secs: i64 = 10,
@@ -104,6 +105,9 @@ fn parse(text: &str) -> Result<(Config, Vec<&'static str>), toml::de::Error> {
     if !matches!(c.ui.sort.as_str(), "name" | "status" | "cpu" | "mem") {
         c.ui.sort = Ui::default().sort
     }
+    if c.general.editor.trim().is_empty() || c.general.editor.chars().any(|ch| ch.is_control()) {
+        c.general.editor = General::default().editor
+    }
     c.shell.candidates.retain(|s| valid_candidate(s));
     if c.shell.candidates.is_empty() {
         c.shell.candidates = Shell::default().candidates
@@ -122,6 +126,9 @@ fn parse(text: &str) -> Result<(Config, Vec<&'static str>), toml::de::Error> {
     }
     if old.ui.sort != c.ui.sort {
         adjusted.push("ui.sort");
+    }
+    if old.general.editor != c.general.editor {
+        adjusted.push("general.editor");
     }
     if old.shell.candidates != c.shell.candidates {
         adjusted.push("shell.candidates");

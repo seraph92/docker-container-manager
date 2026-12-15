@@ -642,7 +642,7 @@ impl AppState {
                 Tab | Left | Right => *cancel = !*cancel,
                 Char('n') => return vec![],
                 Enter if *cancel => return vec![],
-                Enter | Char('y') => return self.change(16, 1),
+                Enter | Char('y') => return self.change(17, 1),
                 _ => {}
             },
             Modal::Help(offset) => match code {

@@ -14,6 +14,7 @@ use tokio::process::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorSource {
+    Configured,
     Visual,
     Editor,
     Builtin,
@@ -36,9 +37,17 @@ fn split_ascii_whitespace(raw: &OsStr) -> Vec<OsString> {
 }
 
 pub fn editor_candidates(
+    configured: &str,
     visual: Option<OsString>,
     editor: Option<OsString>,
 ) -> Vec<(EditorSource, Vec<OsString>)> {
+    let trimmed = configured.trim();
+    if !trimmed.is_empty() && trimmed != "auto" {
+        let argv = split_ascii_whitespace(OsStr::new(trimmed));
+        if !argv.is_empty() {
+            return vec![(EditorSource::Configured, argv)];
+        }
+    }
     let mut out = Vec::new();
     for (src, val) in [
         (EditorSource::Visual, visual),
@@ -152,7 +161,11 @@ pub fn valid_name(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
 }
-pub async fn edit(req: &Request, socket: Option<&Path>) -> io::Result<EditOutcome> {
+pub async fn edit(
+    req: &Request,
+    socket: Option<&Path>,
+    configured: &str,
+) -> io::Result<EditOutcome> {
     let dir = req.dir.as_deref().ok_or(io::ErrorKind::NotFound)?;
     let file = req
         .files
@@ -160,7 +173,11 @@ pub async fn edit(req: &Request, socket: Option<&Path>) -> io::Result<EditOutcom
         .ok_or(io::ErrorKind::NotFound)?
         .canonicalize()?;
     let before = read_for_diff(&file);
-    let candidates = editor_candidates(std::env::var_os("VISUAL"), std::env::var_os("EDITOR"));
+    let candidates = editor_candidates(
+        configured,
+        std::env::var_os("VISUAL"),
+        std::env::var_os("EDITOR"),
+    );
     for (source, argv) in candidates {
         match Command::new(&argv[0])
             .args(&argv[1..])
@@ -221,6 +238,7 @@ pub async fn edit(req: &Request, socket: Option<&Path>) -> io::Result<EditOutcom
 #[test]
 fn editor_candidates_order_and_split() {
     let list = editor_candidates(
+        "auto",
         Some(OsString::from("code --wait")),
         Some(OsString::from("   ")),
     );
@@ -238,10 +256,27 @@ fn editor_candidates_order_and_split() {
     );
     assert_eq!(list[2], (EditorSource::Builtin, vec![OsString::from("vi")]));
 
-    let both = editor_candidates(Some(OsString::from("nvim")), Some(OsString::from("vim -f")));
+    let both = editor_candidates(
+        "auto",
+        Some(OsString::from("nvim")),
+        Some(OsString::from("vim -f")),
+    );
     assert_eq!(both[0].0, EditorSource::Visual);
     assert_eq!(both[1].0, EditorSource::Editor);
     assert_eq!(both[1].1, vec![OsString::from("vim"), OsString::from("-f")]);
+
+    let chosen = editor_candidates(
+        "vim -f",
+        Some(OsString::from("nano")),
+        Some(OsString::from("vi")),
+    );
+    assert_eq!(
+        chosen,
+        vec![(
+            EditorSource::Configured,
+            vec![OsString::from("vim"), OsString::from("-f")]
+        )]
+    );
 }
 #[test]
 fn templates() {
