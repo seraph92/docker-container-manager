@@ -19,8 +19,9 @@ A single-binary Rust TUI (`dcm`) for managing Docker on a Linux server over SSH.
 2. `docs/02-design.md`: architecture, crates, modules, data model, workers, terminal and shell handling, config, error handling
 3. `docs/03-ui-spec.md`: screens, keymap, mouse, footer, theme, i18n key catalog (en/ko)
 4. `docs/01-analysis.md`: requirements (FR-/NFR- IDs) and background (approved)
+5. `docs/06-review-and-phase3.md`: review findings (RV-), ops work (OP-) and Phase 3 features (FR-N), with milestones M10 to M18. Read it before starting M10.
 
-When documents conflict, follow this order: `03-ui-spec` > `02-design` > `01-analysis`.
+When documents conflict, follow this order: `03-ui-spec` > `02-design` > `01-analysis`. For items listed in `06-review-and-phase3`, that document wins until its milestone updates 01 to 04 (06 §5).
 
 ## Non-negotiable decisions ("반드시" in the docs)
 - **No `crossterm::event::EventStream`.** Use the dedicated InputThread with a Pause/Resume handshake (02-design §7.2). Its internal reader steals stdin during `docker exec -it`.
