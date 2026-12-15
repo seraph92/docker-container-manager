@@ -169,7 +169,10 @@ impl AppState {
             Action::Quit => return vec![Effect::Exit],
             Action::History => {
                 self.ops.unseen = 0;
-                self.modal = Some(Modal::History(0))
+                self.modal = Some(Modal::History {
+                    offset: 0,
+                    filter: crate::history::Filter::All,
+                })
             }
             Action::Jobs => {
                 for job in &mut self.ops.jobs {
@@ -297,12 +300,28 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             }
         }
         Msg::Unregistered(result) => {
-            let text = match result {
-                Ok(()) => tr(s.config.general.language, Key::ResourceDone).into(),
-                Err(e) => e.to_string(),
-            };
-            s.ops.history(s.now, text.clone());
-            s.notify(text, 5);
+            match result {
+                Ok(()) => {
+                    let text = tr(s.config.general.language, Key::ResourceDone).into();
+                    s.ops.history(
+                        s.now,
+                        crate::history::Kind::Resource,
+                        Key::ResourceDone,
+                        vec![],
+                    );
+                    s.notify(text, 5);
+                }
+                Err(e) => {
+                    let err = e.to_string();
+                    s.ops.history(
+                        s.now,
+                        crate::history::Kind::Resource,
+                        Key::HistError,
+                        vec![("err".into(), err.clone())],
+                    );
+                    s.notify(err, 5);
+                }
+            }
             return vec![Effect::Refresh];
         }
         Msg::RootChecked(raw, result) => {
@@ -380,24 +399,47 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
         }
         Msg::ShellEnded(name, result) => {
             let l = s.config.general.language;
-            let text = match result {
-                Ok(code) => trf(l, Key::ShellExited, &[("code", &code.to_string())]),
-                Err(e) => trf(l, Key::ShellFailed, &[("err", &e.to_string())]),
+            let (text, key, args) = match result {
+                Ok(code) => {
+                    let c = code.to_string();
+                    (
+                        trf(l, Key::ShellExited, &[("code", &c)]),
+                        Key::HistShellExit,
+                        vec![("name".into(), name), ("code".into(), c)],
+                    )
+                }
+                Err(e) => {
+                    let err = e.to_string();
+                    (
+                        trf(l, Key::ShellFailed, &[("err", &err)]),
+                        Key::HistShellFail,
+                        vec![("name".into(), name), ("err".into(), err)],
+                    )
+                }
             };
-            s.notify(text.clone(), 4);
-            s.ops.history(s.now, format!("{name}  {text}"));
+            s.notify(text, 4);
+            s.ops.history(s.now, crate::history::Kind::Shell, key, args);
         }
         Msg::Quit => return vec![Effect::Exit],
         Msg::Toast(t) => s.notify(t, 8),
         Msg::Connection(retry) => {
             let lang = s.config.general.language;
             if s.retry.is_some() != retry.is_some() {
-                let text = if retry.is_some() {
-                    tr(lang, Key::ToastDisconnected).into()
+                let (key, args, text) = if retry.is_some() {
+                    (
+                        Key::ToastDisconnected,
+                        vec![],
+                        tr(lang, Key::ToastDisconnected).into(),
+                    )
                 } else {
-                    trf(lang, Key::ConnConnected, &[("ver", &s.engine.version)])
+                    (
+                        Key::ConnConnected,
+                        vec![("ver".into(), s.engine.version.clone())],
+                        trf(lang, Key::ConnConnected, &[("ver", &s.engine.version)]),
+                    )
                 };
-                s.ops.history(s.now, text.clone());
+                s.ops
+                    .history(s.now, crate::history::Kind::Connection, key, args);
                 if retry.is_none() {
                     s.notify(text, 3)
                 }
@@ -627,11 +669,9 @@ async fn init_history(file: &SettingsFile, state: &mut AppState) -> crate::histo
     state.now = Local::now();
     state.ops.history(
         state.now,
-        trf(
-            state.config.general.language,
-            Key::ConnConnected,
-            &[("ver", &state.engine.version)],
-        ),
+        crate::history::Kind::Connection,
+        Key::ConnConnected,
+        vec![("ver".into(), state.engine.version.clone())],
     );
     writer
 }

@@ -4,7 +4,7 @@ pub mod compose;
 pub mod config;
 pub mod diff;
 pub mod docker;
-mod history;
+pub mod history;
 pub mod i18n;
 pub mod input;
 pub mod jobs;

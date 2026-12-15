@@ -95,10 +95,15 @@ impl AppState {
                             Modal::Help(offset) => {
                                 *offset = offset.saturating_add_signed(n).min(24)
                             }
-                            Modal::History(offset) => {
-                                *offset = offset
-                                    .saturating_add_signed(n)
-                                    .min(self.ops.history.len().saturating_sub(1))
+                            Modal::History { offset, filter } => {
+                                let count = self
+                                    .ops
+                                    .history
+                                    .iter()
+                                    .filter(|e| filter.matches(e))
+                                    .count();
+                                *offset =
+                                    offset.saturating_add_signed(n).min(count.saturating_sub(1))
                             }
                             Modal::Jobs { index, offset } => {
                                 *offset = offset

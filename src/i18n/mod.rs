@@ -18,8 +18,16 @@ pub enum Lang {
 
 macro_rules! define_keys {
  ($($key:ident => ($en:literal, $ko:literal)),+ $(,)?) => {
- #[derive(Clone,Copy,Debug)]
+ #[derive(Clone,Copy,Debug,PartialEq,Eq)]
  pub enum Key { $($key),+ }
+ impl Key {
+ pub fn name(self) -> &'static str {
+ match self { $(Key::$key => stringify!($key)),+ }
+ }
+ pub fn from_name(name: &str) -> Option<Key> {
+ match name { $(stringify!($key) => Some(Key::$key),)+ _ => None }
+ }
+ }
  pub const ALL:&[Key]=&[$(Key::$key),+];
  pub mod en {
  use super::Key;
@@ -137,6 +145,20 @@ define_keys! {
  RootNotDir => ("Not a directory: {path}","디렉터리가 아닙니다: {path}"),
  RootDuplicate => ("Already added: {path}","이미 추가된 경로입니다: {path}"),
  RootRemoveAsk => ("Remove {path} from stack roots? Files are kept.","{path}를 스택 루트에서 뺄까요? 파일은 유지됩니다."),
+ HistAll => ("All","전체"),
+ HistAlerts => ("Alerts","알림"),
+ HistJobs => ("Jobs","작업"),
+ HistConnection => ("Connection","연결"),
+ HistOther => ("Other","기타"),
+ HistFilterKey => ("f filter: {name}","f 필터: {name}"),
+ HistShellExit => ("{name}: shell exited ({code})","{name}: 셸 종료 ({code})"),
+ HistShellFail => ("{name}: shell failed ({err})","{name}: 셸 실패 ({err})"),
+ HistJobDone => ("✔ {op} {name} ({dur})","✔ {op} {name} ({dur})"),
+ HistJobCancelled => ("– {op} {name} · cancelled","– {op} {name} · 취소됨"),
+ HistJobFail => ("✖ {op} {name}: {err}","✖ {op} {name}: {err}"),
+ HistResourceDone => ("✔ {name}","✔ {name}"),
+ HistResourceFail => ("✖ {name}","✖ {name}"),
+ HistError => ("✖ {err}","✖ {err}"),
  SettingsHint => ("j/k Select  ←/→ Change  Esc Close","j/k 선택  ←/→ 변경  Esc 닫기"),
  ActQuit => ("Quit","종료"),
  UiTooSmall => ("Terminal too small: {w}×{h} (need 80×24)","터미널이 너무 작습니다: {w}×{h} (80×24 이상 필요)"),
@@ -423,5 +445,12 @@ mod tests {
             trf(Lang::En, Key::UiTooSmall, &[("w", "{h}"), ("h", "24")]),
             "Terminal too small: {h}×24 (need 80×24)"
         )
+    }
+    #[test]
+    fn key_name_round_trip() {
+        for &k in ALL {
+            assert_eq!(Key::from_name(k.name()), Some(k), "{k:?}");
+        }
+        assert_eq!(Key::from_name("NonExistentKey"), None);
     }
 }

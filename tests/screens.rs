@@ -498,3 +498,41 @@ fn roots_modal() {
         insta::assert_snapshot!(format!("roots_{lang:?}_80"), render(&s, 80, 24));
     }
 }
+
+#[test]
+fn history_modal_alerts_filter() {
+    use chrono::{Local, TimeZone};
+    use dcm::{
+        app::operations::Modal,
+        history::{Entry, Filter, Kind},
+        i18n::Key,
+    };
+    let ts = Local
+        .with_ymd_and_hms(2026, 12, 15, 10, 0, 0)
+        .unwrap()
+        .timestamp();
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        s.ops.history.push_back(Entry::V2 {
+            ts,
+            kind: Kind::Alert,
+            key: Key::AlertOom,
+            args: vec![("name".into(), "demo-web".into())],
+        });
+        s.ops.history.push_back(Entry::V2 {
+            ts,
+            kind: Kind::Job,
+            key: Key::HistJobDone,
+            args: vec![
+                ("op_key".into(), Key::ActRestart.name().into()),
+                ("name".into(), "demo-web".into()),
+                ("dur".into(), "1.2s".into()),
+            ],
+        });
+        s.modal = Some(Modal::History {
+            offset: 0,
+            filter: Filter::Alerts,
+        });
+        insta::assert_snapshot!(format!("history_alerts_{lang:?}_80"), render(&s, 80, 24));
+    }
+}

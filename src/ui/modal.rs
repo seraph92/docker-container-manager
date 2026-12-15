@@ -199,30 +199,30 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
                 hint,
             )
         }
-        Modal::History(start) => {
-            let area = popup(
-                f,
-                hits,
-                tr(l, Key::HistoryTitle),
-                80,
-                s.ops.history.len().min(500) as u16 + 5,
-            );
+        Modal::History {
+            offset: start,
+            filter,
+        } => {
+            let filtered: Vec<_> = s.ops.history.iter().filter(|e| filter.matches(e)).collect();
+            let filter_name = tr(l, filter.label());
+            let title = format!("{} [{}]", tr(l, Key::HistoryTitle), filter_name);
+            let area = popup(f, hits, &title, 80, filtered.len().min(500) as u16 + 5);
             let [body, hint] = Layout::vertical([Min(1), Length(1)]).areas(area);
-            let mut lines: Vec<_> = s
-                .ops
-                .history
+            let mut lines: Vec<_> = filtered
                 .iter()
-                .skip((*start).min(s.ops.history.len().saturating_sub(body.height as usize)))
-                .map(|t| Line::from(t.as_str()))
+                .skip((*start).min(filtered.len().saturating_sub(body.height as usize)))
+                .map(|entry| Line::from(entry.display(l)))
                 .collect();
             if lines.is_empty() {
                 lines.push(Line::from(tr(l, Key::HistoryEmpty)))
             }
             f.render_widget(Paragraph::new(lines), body);
-            f.render_widget(
-                Line::from(tr(l, Key::ScrollHint)).centered().dark_gray(),
-                hint,
-            )
+            let hint_text = format!(
+                "{}  ·  {}",
+                tr(l, Key::ScrollHint),
+                trf(l, Key::HistFilterKey, &[("name", filter_name)])
+            );
+            f.render_widget(Line::from(hint_text).centered().dark_gray(), hint)
         }
         Modal::Jobs { index, offset } => {
             let r = f.area();

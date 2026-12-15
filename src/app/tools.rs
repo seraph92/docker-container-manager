@@ -124,8 +124,12 @@ impl AppState {
             }
             Ok(ResultData::Done) => {
                 let name = p.operation.take().unwrap_or_default();
-                self.ops
-                    .history(self.now, format!("{} · {name}", tr(l, Key::ResourceDone)));
+                self.ops.history(
+                    self.now,
+                    crate::history::Kind::Resource,
+                    Key::HistResourceDone,
+                    vec![("name".into(), name)],
+                );
                 p.hub = 0;
                 return p.run(Task::List);
             }
@@ -133,7 +137,12 @@ impl AppState {
                 p.created_volume = None;
                 p.status = e.to_string();
                 if let Some(name) = p.operation.take() {
-                    self.ops.history(self.now, format!("✖ {name}"))
+                    self.ops.history(
+                        self.now,
+                        crate::history::Kind::Resource,
+                        Key::HistResourceFail,
+                        vec![("name".into(), name)],
+                    );
                 }
             }
         }

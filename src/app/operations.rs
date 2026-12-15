@@ -16,7 +16,10 @@ pub enum Modal {
         index: usize,
         offset: usize,
     },
-    History(usize),
+    History {
+        offset: usize,
+        filter: crate::history::Filter,
+    },
     EditError {
         req: Request,
         text: String,
@@ -39,7 +42,7 @@ pub enum Modal {
 #[derive(Default)]
 pub struct Operations {
     pub jobs: VecDeque<Job>,
-    pub history: VecDeque<String>,
+    pub history: VecDeque<crate::history::Entry>,
     pub history_dirty: bool,
     pub unseen: usize,
     pub docker: bool,
@@ -51,10 +54,16 @@ pub struct Operations {
     health: HashMap<String, Health>,
 }
 impl Operations {
-    pub fn history(&mut self, now: DateTime<Local>, text: String) {
+    pub fn history(
+        &mut self,
+        now: DateTime<Local>,
+        kind: crate::history::Kind,
+        key: Key,
+        args: Vec<(String, String)>,
+    ) {
         self.history_dirty = true;
         self.history
-            .push_front(format!("{}  {text}", now.format("%F %H:%M:%S")));
+            .push_front(crate::history::Entry::v2(now, kind, key, args));
         self.history.truncate(500)
     }
     pub fn running(&self) -> impl Iterator<Item = &Job> {
@@ -104,18 +113,17 @@ impl Operations {
         } else {
             "⚠"
         };
+        let code_str = code.map_or("?".into(), |v| v.to_string());
         let text = format!(
             "{symbol} {}",
-            trf(
-                lang,
-                key,
-                &[
-                    ("name", &name),
-                    ("code", &code.map_or("?".into(), |v| v.to_string()))
-                ]
-            )
+            trf(lang, key, &[("name", &name), ("code", &code_str)])
         );
-        self.history(now, text.clone());
+        self.history(
+            now,
+            crate::history::Kind::Alert,
+            key,
+            vec![("name".into(), name), ("code".into(), code_str)],
+        );
         self.unseen += 1;
         if let std::collections::hash_map::Entry::Vacant(entry) =
             self.alerts.entry((id, crate::i18n::en::get(key)))
@@ -348,27 +356,52 @@ impl AppState {
             JobMsg::Finished(_, status) => {
                 let l = self.config.general.language;
                 let dur = (self.now - job.started).num_milliseconds().max(0) as f64 / 1000.;
-                let op = tr(l, job.req.op.key());
+                let op_key = job.req.op.key();
+                let op = tr(l, op_key);
                 let name = &job.req.name;
-                let text = match &status {
-                    Status::Succeeded => format!(
-                        "✔ {}",
-                        trf(
-                            l,
-                            Key::JobDone,
-                            &[("op", op), ("name", name), ("dur", &format!("{dur:.1}s"))]
-                        )
+                let dur_str = format!("{dur:.1}s");
+                let (text, hist_key, hist_args) = match &status {
+                    Status::Succeeded => (
+                        format!(
+                            "✔ {}",
+                            trf(
+                                l,
+                                Key::JobDone,
+                                &[("op", op), ("name", name), ("dur", &dur_str)]
+                            )
+                        ),
+                        Key::HistJobDone,
+                        vec![
+                            ("op_key".into(), op_key.name().into()),
+                            ("name".into(), name.clone()),
+                            ("dur".into(), dur_str),
+                        ],
                     ),
-                    Status::Cancelled => format!("– {op} {name} · {}", tr(l, Key::JobCancelled)),
+                    Status::Cancelled => (
+                        format!("– {op} {name} · {}", tr(l, Key::JobCancelled)),
+                        Key::HistJobCancelled,
+                        vec![
+                            ("op_key".into(), op_key.name().into()),
+                            ("name".into(), name.clone()),
+                        ],
+                    ),
                     Status::Failed(err) => {
                         job.unread = !matches!(self.modal, Some(Modal::Jobs { .. }));
                         job.output.push_back((err.clone(), true));
                         if job.output.len() > 5000 {
                             job.output.pop_front();
                         }
-                        format!(
-                            "✖ {}",
-                            trf(l, Key::JobFail, &[("op", op), ("name", name), ("err", err)])
+                        (
+                            format!(
+                                "✖ {}",
+                                trf(l, Key::JobFail, &[("op", op), ("name", name), ("err", err)])
+                            ),
+                            Key::HistJobFail,
+                            vec![
+                                ("op_key".into(), op_key.name().into()),
+                                ("name".into(), name.clone()),
+                                ("err".into(), err.clone()),
+                            ],
                         )
                     }
                     Status::Running => return vec![],
@@ -381,7 +414,8 @@ impl AppState {
                 }
                 job.status = status;
                 job.duration = Some(dur);
-                self.ops.history(self.now, text.clone());
+                self.ops
+                    .history(self.now, crate::history::Kind::Job, hist_key, hist_args);
                 self.notify(text, if ok { 3 } else { 8 });
                 vec![Effect::Refresh]
             }
@@ -443,15 +477,25 @@ impl AppState {
                 }
                 _ => {}
             },
-            Modal::History(offset) => match code {
-                Char('j') | Down => {
-                    *offset = (*offset + 1).min(self.ops.history.len().saturating_sub(1))
+            Modal::History { offset, filter } => {
+                let count = self
+                    .ops
+                    .history
+                    .iter()
+                    .filter(|e| filter.matches(e))
+                    .count();
+                match code {
+                    Char('f') => {
+                        *filter = filter.next();
+                        *offset = 0;
+                    }
+                    Char('j') | Down => *offset = (*offset + 1).min(count.saturating_sub(1)),
+                    Char('k') | Up => *offset = offset.saturating_sub(1),
+                    Home | Char('g') => *offset = 0,
+                    End | Char('G') => *offset = count.saturating_sub(1),
+                    _ => {}
                 }
-                Char('k') | Up => *offset = offset.saturating_sub(1),
-                Home | Char('g') => *offset = 0,
-                End | Char('G') => *offset = self.ops.history.len().saturating_sub(1),
-                _ => {}
-            },
+            }
             Modal::Jobs { index, offset } => match code {
                 Char('j') | Down => {
                     *index = (*index + 1).min(self.ops.jobs.len().saturating_sub(1));
