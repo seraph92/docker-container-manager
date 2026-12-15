@@ -410,8 +410,8 @@ impl AppState {
         let mut fx = vec![];
         match code {
             Esc => return fx,
-            Tab => form.field = (form.field + 1) % 5,
-            BackTab => form.field = (form.field + 4) % 5,
+            Down | Tab => form.field = (form.field + 1) % 5,
+            Up | BackTab => form.field = (form.field + 4) % 5,
             Char(' ') if form.field == 0 && !form.id.starts_with('@') => form.full = !form.full,
             Char(' ') if form.field == 2 => form.timestamps = !form.timestamps,
             Enter if form.field == 4 => return fx,

@@ -3,8 +3,25 @@ use crate::{docker::resources::*, input::edit::Edit, ui::hitmap::HitTarget};
 use KeyCode::*;
 use Kind::*;
 
+// The launcher, mnemonic keys and mouse share the same command order.
+pub const MENU: [(char, u8, Key); 12] = [
+    ('i', 5, Key::Images),
+    ('v', 6, Key::Volumes),
+    ('n', 7, Key::Networks),
+    ('e', 3, Key::MenuEdit),
+    ('w', 4, Key::NewWeb),
+    ('r', 8, Key::NewCache),
+    ('t', 9, Key::MenuRange),
+    ('x', 10, Key::MenuExec),
+    ('u', 11, Key::MenuForget),
+    ('d', 12, Key::MenuDelete),
+    ('s', 2, Key::ActSettings),
+    ('h', 1, Key::ActHelp),
+];
+
 #[derive(Default)]
 pub struct Panel {
+    pub launcher: Option<usize>,
     pub removal: Option<(ProjectInfo, bool)>,
     pub menu: Option<tree::TreeSel>,
     pub kind: Option<Kind>,
@@ -20,7 +37,11 @@ pub struct Panel {
 }
 impl Panel {
     pub fn open(&self) -> bool {
-        self.removal.is_some() || self.menu.is_some() || self.kind.is_some() || self.field.is_some()
+        self.launcher.is_some()
+            || self.removal.is_some()
+            || self.menu.is_some()
+            || self.kind.is_some()
+            || self.field.is_some()
     }
     fn run(&mut self, task: Task) -> Vec<Effect> {
         let Some(kind) = self.kind else { return vec![] };
@@ -72,6 +93,17 @@ impl AppState {
         if self.tools.busy || self.tools.field.is_some() || self.tools.pending.is_some() {
             return vec![];
         }
+        if self.tools.launcher.is_some() {
+            return match g {
+                Gesture::Click(HitTarget::MenuItem(i), _) if i < MENU.len() => {
+                    self.tools.launcher = Some(i);
+                    self.tool_key(Enter)
+                }
+                Gesture::Click(HitTarget::ModalBackdrop, _) => self.tool_key(Esc),
+                Gesture::Wheel(_, n) => self.tool_key(if n > 0 { Down } else { Up }),
+                _ => vec![],
+            };
+        }
         match g {
             Gesture::Click(HitTarget::Footer(a), _) if self.tools.menu.is_some() => {
                 if self.tools.menu.take() == self.tree.selected {
@@ -89,6 +121,37 @@ impl AppState {
     pub fn tool_key(&mut self, key: KeyCode) -> Vec<Effect> {
         let l = self.config.general.language;
         let p = &mut self.tools;
+        if let Some(index) = p.launcher {
+            let number = match key {
+                Esc | Char('m' | 'q') => {
+                    p.launcher = None;
+                    return vec![];
+                }
+                Up | Char('k') => {
+                    p.launcher = Some((index + MENU.len() - 1) % MENU.len());
+                    return vec![];
+                }
+                Down | Char('j') => {
+                    p.launcher = Some((index + 1) % MENU.len());
+                    return vec![];
+                }
+                Enter => MENU[index].1,
+                F(n @ 1..=12) => n,
+                Char(c) => {
+                    let Some((_, n, _)) = MENU.iter().find(|(letter, _, _)| *letter == c) else {
+                        return vec![];
+                    };
+                    *n
+                }
+                _ => return vec![],
+            };
+            p.launcher = None;
+            return match number {
+                1 => self.action(Action::Help),
+                2 => self.action(Action::Settings),
+                n => self.tool_key(F(n)),
+            };
+        }
         if let Some((project, delete)) = p.removal.take() {
             if self.tree.project(&project.key) != Some(&project) || !project.ghost {
                 self.notify(tr(l, Key::DownFirst).into(), 5);
@@ -119,8 +182,13 @@ impl AppState {
         if let Some((prompt, mut field)) = p.field.take() {
             match key {
                 Esc => {}
-                KeyCode::Tab if matches!(prompt, Key::NewWeb | Key::NewCache) => {
-                    p.root = (p.root + 1) % self.config.general.stack_roots.len().max(1);
+                KeyCode::Tab | Up | Down if matches!(prompt, Key::NewWeb | Key::NewCache) => {
+                    let count = self.config.general.stack_roots.len().max(1);
+                    p.root = if key == Up {
+                        (p.root + count - 1) % count
+                    } else {
+                        (p.root + 1) % count
+                    };
                     p.field = Some((prompt, field))
                 }
                 Enter if !field.text.trim().is_empty() => {
@@ -229,12 +297,23 @@ impl AppState {
             }
             return vec![];
         }
+        if p.kind.is_some() {
+            match key {
+                Char('m') => {
+                    *p = Panel::default();
+                    return self.action(Action::Menu);
+                }
+                Char(c @ '1'..='3') => return self.tool_key(F(5 + c as u8 - b'1')),
+                _ => {}
+            }
+        }
         let row = p.rows.get(p.index);
         match key {
             Esc | Char('q') => *p = Panel::default(),
             F(9) if p.kind.is_none() && self.detail.tab == super::Tab::Logs => {
                 p.field = Some((Key::Period, Edit::default()))
             }
+            F(9) if p.kind.is_none() => self.notify(tr(l, Key::NeedLogs).into(), 4),
             F(n @ 11..=12) if p.kind.is_none() => {
                 p.field = Some((
                     if n == 11 {

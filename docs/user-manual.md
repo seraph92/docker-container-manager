@@ -293,6 +293,16 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
 
 ## Phase 2 controls
 
+### Browser SSH and macOS
+
+On a Mac or in a browser SSH terminal, press **`m`** or click **`m Menu`** in the footer. Press `m` then `i` for images, `v` for volumes or `n` for networks. Use `a` to switch focus between list and detail.
+
+Focus the Antigravity Remote terminal and type the keys **in sequence**. For `m i`, release `m` before pressing `i`. You can also move with ↑↓ or j/k and press Enter, or click a menu item. Press q to close the menu or resource screen. On the main screen q quits.
+
+Use 1, 2, 3 to switch between images, volumes and networks. Use ↑↓ to cycle stack roots or log export fields. While editing, letter keys insert text. Esc cancels input. Use `m h` for help and `m s` for settings.
+
+### Stack setup and shortcuts
+
 Add trusted, existing stack directories to your config under `[general]`. Scanning is disabled by default.
 
 ```toml
@@ -304,13 +314,13 @@ Each immediate child directory is checked for the first of `compose.yaml`, `comp
 
 | Keys | Action |
 |---|---|
-| F3 | Edit the first Compose file using a single executable in `$EDITOR`, falling back to nano or vi. After a successful exit, all files must pass `config --quiet` before deployment confirmation. |
-| F4 / F8 | Create an nginx / Redis stack. Tab switches roots. Enter a new directory name. Cancelling deployment keeps the files. |
+| `m e` (F3) | Edit the first Compose file using a single executable in `$EDITOR`, falling back to nano or vi. After a successful exit, all files must pass `config --quiet` before deployment confirmation. |
+| `m w` / `m r` (F4 / F8) | Create an nginx / Redis stack. Tab switches roots. Enter a new directory name. Cancelling deployment keeps the files. |
 | B / R / X | Build and deploy a project / recreate all replicas of the selected Compose service / remove a container without force. |
-| F5 / F6 / F7 | Images / volumes / networks. Use arrows to select, r to refresh, d to delete, P to prune across the host and Esc to return. Confirm changes with y. |
-| F9 | Enter two Unix timestamps in seconds on the Logs tab. Zero leaves a bound open. Use `0 0` to reset. |
-| F10 | Run a command such as `ls -la /tmp` in a running container. Whitespace separates arguments. Quotes and pipes have no shell semantics. |
-| F11 / F12 | Bring a scanned stack down with D first. Enter the project name and confirm with y. F11 creates `.dcm-ignore` to hide it until you remove the marker. F12 deletes only the displayed Compose file. |
+| `m i` / `m v` / `m n` (F5 / F6 / F7) | Images / volumes / networks. Use arrows to select, r to refresh, d to delete, P to prune across the host and Esc to return. Confirm changes with y. |
+| `m t` (F9) | Enter two Unix timestamps in seconds on the Logs tab. Zero leaves a bound open. Use `0 0` to reset. |
+| `m x` (F10) | Run a command such as `ls -la /tmp` in a running container. Whitespace separates arguments. Quotes and pipes have no shell semantics. |
+| `m u` / `m d` (F11 / F12) | Bring a scanned stack down with D first. Enter the project name and confirm with y. F11 creates `.dcm-ignore` to hide it until you remove the marker. F12 deletes only the displayed Compose file. |
 
 - Project tab 4 merges logs in arrival order with container names. Use `/` and a query such as `re:error[0-9]+` for regex search. Project exports use the current buffer.
 - In Images, `u` compares the first tag's registry digest, `p` pulls by name and tag, and `/` searches Docker Hub. Press Enter for tags and again to choose one. Tag lookup requires curl and shows up to 100 tags.

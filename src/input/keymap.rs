@@ -1,6 +1,7 @@
 use ratatui::crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Menu,
     ToggleMouse,
     Log(crate::app::logbuf::LogAction),
     Op(crate::jobs::Op),
@@ -49,6 +50,7 @@ pub fn list(key: KeyEvent, page: usize) -> Option<Action> {
         Char('D') => Op(crate::jobs::Op::Down),
         Char('p') => Op(crate::jobs::Op::Pull),
 
+        Char('m') => Menu,
         Char('M') => ToggleMouse,
         Char('H') => History,
         Char('J') => Jobs,
@@ -58,7 +60,7 @@ pub fn list(key: KeyEvent, page: usize) -> Option<Action> {
         Char('y') => Yaml,
         Char('v') => Reveal,
         Char('q') => Quit,
-        ratatui::crossterm::event::KeyCode::Tab => Focus,
+        Char('a') | ratatui::crossterm::event::KeyCode::Tab => Focus,
         Char('z') => Zoom,
         Char('[') => Cycle(-1),
         Char(']') => Cycle(1),
@@ -82,6 +84,8 @@ pub fn list(key: KeyEvent, page: usize) -> Option<Action> {
 #[test]
 fn mapping() {
     for (code, action) in [
+        (Char('m'), Action::Menu),
+        (Char('a'), Action::Focus),
         (Char('j'), Action::Move(1)),
         (Char('G'), Action::Last),
         (Char('o'), Action::Sort),

@@ -4,6 +4,31 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
     let p = &s.tools;
     let t = |k| tr(s.config.general.language, k);
     let area = f.area();
+    if let Some(selected) = p.launcher {
+        use crate::app::tools::MENU;
+        let body = super::modal::popup(f, hits, t(Key::ActMenu), 54, MENU.len() as u16 + 4);
+        for (i, (letter, number, label)) in MENU.into_iter().enumerate() {
+            let row = Rect::new(body.x, body.y + i as u16, body.width, 1);
+            hits.register(row, HitTarget::MenuItem(i));
+            let line = Paragraph::new(format!(
+                "  {letter}   {} F{number}",
+                crate::text::column(t(label), 38)
+            ));
+            f.render_widget(
+                if i == selected {
+                    line.black().on_cyan()
+                } else {
+                    line
+                },
+                row,
+            );
+        }
+        f.render_widget(
+            Paragraph::new(t(Key::MenuHint)).centered().cyan(),
+            Rect::new(body.x, body.bottom() - 1, body.width, 1),
+        );
+        return;
+    }
     hits.register(area, HitTarget::ModalBackdrop);
     let [bar, list, details, hints, status] =
         Layout::vertical([Length(2), Min(1), Length(6), Length(2), Length(5)]).areas(area);
@@ -56,7 +81,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
         {
             let rect = Rect::new(i as u16 * 24, 0, 24, 1);
             hits.register(rect, HitTarget::DetailTab(i));
-            let tab = Paragraph::new(format!(" F{}  {} ", i + 5, t(title)));
+            let tab = Paragraph::new(format!(" {}  {}  F{} ", i + 1, t(title), i + 5));
             f.render_widget(
                 if kind == k {
                     tab.black().on_cyan()
@@ -131,7 +156,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
                 .general
                 .stack_roots
                 .get(p.root)
-                .map(|r| format!(" [Tab] {}\n", r.display()))
+                .map(|r| format!(" [↑↓ / Tab] {}\n", r.display()))
                 .unwrap_or_default()
         } else {
             String::new()

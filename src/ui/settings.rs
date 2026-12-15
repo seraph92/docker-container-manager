@@ -61,6 +61,7 @@ pub fn help_lines(s: &AppState) -> Vec<Line<'static>> {
     let mut out = vec![];
     for (keys, k) in [
         ("", HelpGlobal),
+        ("m  a", HelpMenu),
         ("? F1  , F2  H J M", HelpPanels),
         ("Tab z 1–5 [ ] Esc", HelpTabs),
         ("q  Ctrl+C", HelpQuit),
@@ -71,9 +72,9 @@ pub fn help_lines(s: &AppState) -> Vec<Line<'static>> {
         ("s S r K e", HelpControl),
         ("u D p y", HelpProject),
         ("B R X", HelpMore),
-        ("F9 F10", HelpAdvanced),
-        ("F11 F12", HelpDown),
-        ("F3  F4/F8  F5–7", HelpStacks),
+        ("m t / m x", HelpAdvanced),
+        ("m u / m d", HelpDown),
+        ("m e  m w/r  m i/v/n", HelpStacks),
         ("", HelpDetail),
         ("j/k ↑↓ g/G PgUp/Dn", HelpScroll),
         ("v L", HelpLabels),

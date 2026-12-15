@@ -8,6 +8,7 @@ pub enum HitTarget {
     DetailTab(usize),
     DetailScroll,
     Footer(crate::input::keymap::Action),
+    MenuItem(usize),
     ModalBackdrop,
     SettingsRow(usize),
     SettingsArrow(usize, isize),

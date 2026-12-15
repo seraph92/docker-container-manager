@@ -103,6 +103,11 @@ impl AppState {
     }
     fn action(&mut self, action: Action) -> Vec<Effect> {
         match action {
+            Action::Menu => {
+                self.tree.editing = false;
+                self.logs.edit = None;
+                self.tools.launcher = Some(0);
+            }
             Action::Settings => self.modal = Some(Modal::Settings(0)),
             Action::Help => self.modal = Some(Modal::Help(0)),
             Action::ToggleMouse => {

@@ -254,3 +254,101 @@ fn phase_two_controls() {
         );
     }
 }
+
+#[test]
+fn remote_menu_without_function_keys() {
+    use dcm::{
+        app::{Effect, operations::Modal, tools::MENU},
+        docker::resources::*,
+        input::mouse::Gesture,
+        ui::hitmap::HitTarget,
+    };
+    use ratatui::{
+        crossterm::event::{Event, KeyCode::*, KeyEvent},
+        layout::Position,
+    };
+    let press = |code| Msg::Input(Event::Key(KeyEvent::from(code)));
+    let key = |c| press(Char(c));
+    let mut numbers = MENU.map(|(_, n, _)| n);
+    numbers.sort();
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    for (letter, _, _) in MENU {
+        assert_eq!(MENU.iter().filter(|(c, _, _)| *c == letter).count(), 1);
+    }
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut hits = HitMap::default();
+        term.draw(|f| ui::draw(f, &s, &mut hits)).unwrap();
+        let menu = (0..80)
+            .find_map(|x| {
+                hits.hit(Position::new(x, 23))
+                    .filter(|t| *t == HitTarget::Footer(Action::Menu))
+            })
+            .unwrap();
+        update(&mut s, Msg::Mouse(Gesture::Click(menu, false)));
+        assert_eq!(s.tools.launcher, Some(0));
+        insta::assert_snapshot!(format!("menu_{lang:?}"), render(&s, 80, 24));
+        term.draw(|f| ui::draw(f, &s, &mut hits)).unwrap();
+        let item = hits.hit(Position::new(30, 5)).unwrap();
+        assert_eq!(item, HitTarget::MenuItem(0));
+        assert!(matches!(
+            update(&mut s, Msg::Mouse(Gesture::Click(item, false))).as_slice(),
+            [Effect::Resource(Kind::Images, Task::List)]
+        ));
+        for (c, kind) in [
+            ('2', Kind::Volumes),
+            ('3', Kind::Networks),
+            ('1', Kind::Images),
+        ] {
+            update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+            assert!(
+                matches!(update(&mut s,key(c)).as_slice(),[Effect::Resource(k,Task::List)] if *k==kind)
+            );
+        }
+        update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+        update(&mut s, key('m'));
+        update(&mut s, key('j'));
+        assert!(matches!(
+            update(&mut s, press(Enter)).as_slice(),
+            [Effect::Resource(Kind::Volumes, Task::List)]
+        ));
+        update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+        update(&mut s, key('q'));
+        assert!(!s.tools.open());
+        for (c, kind) in [
+            ('i', Kind::Images),
+            ('v', Kind::Volumes),
+            ('n', Kind::Networks),
+        ] {
+            update(&mut s, key('m'));
+            assert!(
+                matches!(update(&mut s,key(c)).as_slice(),[Effect::Resource(k,Task::List)] if *k==kind)
+            );
+            update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+        }
+        update(&mut s, key('m'));
+        update(&mut s, key('s'));
+        assert!(matches!(s.modal, Some(Modal::Settings(_))));
+        update(&mut s, key('q'));
+        update(&mut s, key('m'));
+        update(&mut s, key('h'));
+        assert!(matches!(s.modal, Some(Modal::Help(_))));
+        update(&mut s, key('q'));
+        update(&mut s, key('a'));
+        assert!(s.detail.focus);
+        update(&mut s, key('a'));
+        assert!(!s.detail.focus);
+        update(&mut s, key('m'));
+        update(&mut s, key('x'));
+        for c in "main123".chars() {
+            update(&mut s, key(c));
+        }
+        assert_eq!(s.tools.field.as_ref().unwrap().1.text, "main123");
+        update(&mut s, press(Esc));
+        update(&mut s, key('/'));
+        update(&mut s, key('m'));
+        assert_eq!(s.tree.filter.text, "m");
+        assert!(!s.tools.open());
+    }
+}

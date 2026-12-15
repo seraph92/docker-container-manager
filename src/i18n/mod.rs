@@ -32,6 +32,16 @@ macro_rules! define_keys {
  }
 }
 define_keys! {
+ ActMenu => ("Menu","메뉴"),
+ HelpMenu => ("Open menu · Focus list or detail","메뉴 열기 · 목록과 상세 간 이동"),
+ MenuEdit => ("Edit Compose and deploy","Compose 편집 및 배포"),
+ MenuRange => ("Log range (Logs tab)","로그 기간 (로그 탭)"),
+ MenuExec => ("Run container command","컨테이너 명령 실행"),
+ MenuForget => ("Unregister down stack","내린 스택 등록 해제"),
+ MenuDelete => ("Delete down stack YAML","내린 스택 YAML 삭제"),
+ MenuHint => ("j/k move · Enter choose · q back","j/k 이동 · Enter 선택 · q 뒤로"),
+ NeedLogs => ("Open the Logs tab first","먼저 로그 탭을 여세요"),
+
  ConfirmRecreate => ("Force recreate the following service in {name}?","{name} 프로젝트의 다음 서비스를 강제로 재생성할까요?"),
 
  Forget => ("Unregister","등록 해제"),
@@ -70,7 +80,7 @@ define_keys! {
  PruneImages => ("Prune dangling images on host?","호스트의 댕글링 이미지 정리?"),
  PruneVolumes => ("Delete unused anonymous volumes and their data on host?","호스트의 미사용 익명 볼륨과 데이터 삭제?"),
  PruneNetworks => ("Prune unused networks on host?","호스트의 미사용 네트워크 정리?"),
- ResourceKeys => ("↑↓ select · r refresh · d delete · P prune · Esc back","↑↓ 선택 · r 새로고침 · d 삭제 · P 정리 · Esc 뒤로"),
+ ResourceKeys => ("↑↓ select · r refresh · d delete · P prune · m menu · q back","↑↓ 선택 · r 새로고침 · d 삭제 · P 정리 · m 메뉴 · q 뒤로"),
  ImageKeys => ("p pull · u check update · / search Hub · Enter tags / pull","p 받기 · u 업데이트 확인 · / Hub 검색 · Enter 태그 / 받기"),
  NetworkKeys => ("n create bridge · + connect · - disconnect","n 브리지 생성 · + 연결 · - 해제"),
  UnusedResource => ("Unused","미사용"),

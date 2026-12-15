@@ -19,7 +19,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, r: Rect) {
         ]);
     } else if s.detail.focus {
         parts.extend([
-            ("Tab", Key::ActList, Action::Focus),
+            ("a", Key::ActList, Action::Focus),
             ("[ ]", Key::ActTab, Action::Cycle(1)),
             ("z", Key::ActZoom, Action::Zoom),
             ("v", Key::ActReveal, Action::Reveal),
@@ -48,6 +48,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, r: Rect) {
         parts.push((",", Key::ActSettings, Action::Settings));
     }
     let tail = [
+        ("m", Key::ActMenu, Action::Menu),
         ("?", Key::ActHelp, Action::Help),
         ("q", Key::ActQuit, Action::Quit),
     ];

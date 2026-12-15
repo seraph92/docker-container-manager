@@ -68,6 +68,9 @@ NO_COLOR=1 dcm
 
 ## Basic Usage
 
+On a Mac or in a browser SSH terminal, press **`m`** or click **`m Menu`** in the footer. Press `m` then `i` for images, `v` for volumes or `n` for networks. Use `a` to switch focus between list and detail.
+
+
 Press `/` in the list to filter by container, project, or service name, then press `Enter`. Press `Enter` on a container to open its logs. Press `Esc` to cancel input, clear the filter, or return to the list.
 
 | Scope | Keys | Action |

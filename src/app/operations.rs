@@ -374,7 +374,7 @@ impl AppState {
         let Some(mut modal) = self.modal.take() else {
             return vec![];
         };
-        if code == Esc {
+        if code == Esc || (code == Char('q') && !matches!(modal, Modal::Save(_))) {
             return vec![];
         }
         match &mut modal {

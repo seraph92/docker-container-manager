@@ -149,3 +149,9 @@
 - Linux에서 cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test(단위 47건, 화면 7건, i18n_ko_complete 포함), cargo build --release 통과.
 - Docker dcm-test 스택에서 cargo test -- --ignored 5건 통과. 리소스 조회와 기간 지정 통합 로그, 3분 follow, Compose 재시작을 확인했다.
 - 임시 설정 및 가상 터미널에서 리소스 화면 전환, nginx 파일 생성, EDITOR=/bin/true로 복귀 후 배포 확인창, 취소와 정상 종료, 이력 파일 생성을 확인했다. 삭제와 등록 해제는 임시 디렉터리로 검증했다. 실제 호스트 prune, 공개 레지스트리 다운로드, macOS 및 원격 SSH 수동 검증은 수행하지 않았다.
+
+## 2026-12-15 Phase 2 브라우저 SSH 및 macOS 키보드 지원
+- 설계 위치: 03-ui-spec.md §4~6
+- 변경 내용: 하단 m 메뉴에 F1~F12 동작을 연결했다. 영문 순차 입력, j/k와 Enter, 클릭으로 선택한다. 리소스 탭에서 1~3, 메인 화면에서 a로 포커스 전환, 스택 루트와 로그 저장 항목은 ↑↓로 이동할 수 있다. 입력 필드에서는 문자 키를 보존한다.
+- 이유: 브라우저와 macOS에서 기능 키나 Tab이 터미널에 전달되지 않을 때도 기존 작업을 수행하도록 했다. 기존 단축키를 유지한다.
+- 검증: fmt, Clippy, 릴리스 빌드, 단위 47건과 화면 8건 통과. 설치된 dcm을 마우스 없이 Linux 가상 터미널(한글 80×24, 영어 120×24)에서 실행해 m → i, 2, 3, q, m → x와 정상 종료를 확인했다. 실제 Mac과 Antigravity Remote 브라우저 조합은 직접 검증하지 않았다. Docker 연동 변경이 없어 이번에는 Docker 통합 테스트를 재실행하지 않았다.
