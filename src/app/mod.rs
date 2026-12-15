@@ -1,10 +1,11 @@
 pub mod detail;
+mod effects;
 mod mouse;
 pub mod tools;
 use crate::input::mouse::{Gesture, Mouse};
 pub mod logbuf;
 pub mod operations;
-use crate::jobs::{JobMsg, Request, Status};
+use crate::jobs::{JobMsg, Request};
 use chrono::{DateTime, Local};
 use operations::{Modal, Operations};
 pub mod settings;
@@ -28,11 +29,7 @@ use ratatui::{
 };
 use stats::StatsCmd;
 use std::{io, path::PathBuf, time::Duration};
-use tokio::{
-    signal::unix::{SignalKind, signal},
-    sync::mpsc,
-    time,
-};
+use tokio::{sync::mpsc, time};
 use tree::TreeState;
 
 pub enum Msg {
@@ -270,6 +267,7 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             };
             s.ops.history(s.now, text.clone());
             s.notify(text, 5);
+            return vec![Effect::Refresh];
         }
         Msg::Resources(result) => return s.resource_result(result),
         Msg::Created(result) => match result {
@@ -483,19 +481,12 @@ impl SettingsFile {
     }
 }
 
-pub async fn run(
+fn init_state(
     config: Config,
     warning: Option<Warning>,
-    mut file: SettingsFile,
-    api: BollardDocker,
+    file: &SettingsFile,
     engine: EngineInfo,
-) -> io::Result<()> {
-    let mut term = signal(SignalKind::terminate())?;
-    let mut hup = signal(SignalKind::hangup())?;
-    let debug = std::env::var("DCM_DEBUG_PANIC").as_deref() == Ok("1");
-    let mut guard = Some(TerminalGuard::enter(config.general.mouse)?);
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    let (mut input, mut events) = InputHandle::spawn()?;
+) -> AppState {
     let mut state = AppState {
         config,
         engine,
@@ -517,6 +508,65 @@ pub async fn run(
             3,
         ),
     }
+    state
+}
+
+fn decode_event(
+    event: Option<Msg>,
+    state: &AppState,
+    mouse: &mut Mouse,
+    hits: &HitMap,
+) -> Option<Msg> {
+    match event {
+        Some(Msg::Input(Event::Mouse(e))) if state.config.general.mouse && !state.small => mouse
+            .decode(e, std::time::Instant::now(), hits)
+            .map(Msg::Mouse),
+        Some(msg) => Some(msg),
+        None => Some(Msg::Quit),
+    }
+}
+
+async fn init_history(file: &SettingsFile, state: &mut AppState) -> crate::history::Writer {
+    let history_path = file
+        .path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("history.jsonl");
+    let writer = match crate::history::load(&history_path).await {
+        Ok(entries) => {
+            state.ops.history = entries;
+            crate::history::Writer::spawn(history_path)
+        }
+        Err(_) => {
+            tracing::warn!("history read failed");
+            crate::history::Writer::disabled()
+        }
+    };
+    state.now = Local::now();
+    state.ops.history(
+        state.now,
+        trf(
+            state.config.general.language,
+            Key::ConnConnected,
+            &[("ver", &state.engine.version)],
+        ),
+    );
+    writer
+}
+
+pub async fn run(
+    config: Config,
+    warning: Option<Warning>,
+    file: SettingsFile,
+    api: BollardDocker,
+    engine: EngineInfo,
+) -> io::Result<()> {
+    let mut signals = effects::Signals::new()?;
+    let debug = std::env::var("DCM_DEBUG_PANIC").as_deref() == Ok("1");
+    let guard = Some(TerminalGuard::enter(config.general.mouse)?);
+    let terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let (input, mut events) = InputHandle::spawn()?;
+    let mut state = init_state(config, warning, &file, engine);
     let (tx, mut rx) = mpsc::channel(4096);
     // Bound queued log batches separately so a suspended UI cannot fill the
     // control channel with thousands of batches.
@@ -528,18 +578,18 @@ pub async fn run(
     let (stats_tx, stats_rx) = mpsc::unbounded_channel();
     let _ = stats_tx.send(StatsCmd::SetEnabled(state.config.refresh.stats_enabled));
     let supervisor = {
-        let api = api.clone();
-        let store = store.clone();
-        let cores = state.engine.ncpu;
-        let notify = tx.clone();
+        let (api, store, cores, notify) =
+            (api.clone(), store.clone(), state.engine.ncpu, tx.clone());
         crate::worker::service("stats", tx.clone(), stats_rx, move |rx| {
             stats::supervise(api.clone(), store.clone(), cores, rx, notify.clone())
         })
     };
     let worker = {
-        let api = api.clone();
-        let notify = tx.clone();
-        let roots = state.config.general.stack_roots.clone();
+        let (api, notify, roots) = (
+            api.clone(),
+            tx.clone(),
+            state.config.general.stack_roots.clone(),
+        );
         crate::worker::service("inventory", tx.clone(), commands, move |rx| {
             inventory::with_roots(api.clone(), period, rx, notify.clone(), roots.clone())
         })
@@ -549,33 +599,24 @@ pub async fn run(
         let (docker, version) = crate::compose::availability().await;
         let _ = cli_tx.send(Msg::Cli(docker, version)).await;
     });
-    let mut detail_task: Option<tokio::task::JoinHandle<()>> = None;
-    let mut log_task: Option<tokio::task::JoinHandle<()>> = None;
-    let mut jobs = std::collections::HashMap::new();
-    let mut spin = time::interval(Duration::from_millis(100));
-    let history_path = file
-        .path
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("history.jsonl");
-    let history_ok = match crate::history::load(&history_path).await {
-        Ok(entries) => {
-            state.ops.history = entries;
-            true
-        }
-        Err(_) => {
-            tracing::warn!("history read failed");
-            false
-        }
+    let history = init_history(&file, &mut state).await;
+    let mut rt = effects::Runtime {
+        api,
+        file,
+        tx,
+        log_tx,
+        refresh,
+        stats_tx,
+        jobs: std::collections::HashMap::new(),
+        detail_task: None,
+        log_task: None,
+        history,
+        input,
+        guard,
+        terminal,
     };
-    state.now = Local::now();
-    state.ops.history(
-        state.now,
-        trf(lang, Key::ConnConnected, &[("ver", &state.engine.version)]),
-    );
-    let mut last_layout = None;
-    let mut mouse = Mouse::default();
-    let mut hits = HitMap::default();
+    let (mut last_layout, mut mouse, mut hits) = (None, Mouse::default(), HitMap::default());
+    let mut spin = time::interval(Duration::from_millis(100));
     let mut tick = time::interval(Duration::from_millis(33));
     tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut sec = time::interval(Duration::from_secs(1));
@@ -583,253 +624,40 @@ pub async fn run(
     let panic_timer = time::sleep(Duration::from_secs(2));
     tokio::pin!(panic_timer);
     'main: loop {
-        if history_ok
-            && std::mem::take(&mut state.ops.history_dirty)
-            && crate::history::save(&history_path, &state.ops.history)
-                .await
-                .is_err()
-        {
-            tracing::warn!("history write failed")
-        }
+        rt.flush_history(&mut state);
         let msg = tokio::select! {
-            _ = term.recv() => Msg::Quit,
-            _ = hup.recv() => Msg::Quit,
-            _ = &mut panic_timer, if debug => panic!("{}",tr(state.config.general.language,Key::DebugPanic)),
+            _ = signals.term.recv() => Msg::Quit,
+            _ = signals.hup.recv() => Msg::Quit,
+            _ = &mut panic_timer, if debug => panic!("{}", tr(state.config.general.language, Key::DebugPanic)),
             _ = sec.tick() => Msg::Tick,
             _ = spin.tick() => Msg::Frame,
-            event = events.recv() => match event {
-                Some(Msg::Input(Event::Mouse(e))) if state.config.general.mouse && !state.small => {
-                    let Some(g) = mouse.decode(e,std::time::Instant::now(),&hits) else {continue};
-                    Msg::Mouse(g)
-                }
+            event = events.recv() => match decode_event(event, &state, &mut mouse, &hits) {
                 Some(msg) => msg,
-                None => Msg::Quit,
+                None => continue,
             },
             Some(msg) = rx.recv() => msg,
             Some(msg) = log_rx.recv() => msg,
             _ = tick.tick() => {
-                if let Some(snapshot) = store.snapshot(&mut version) {update(&mut state,Msg::Stats(snapshot));}
-                if state.dirty {
-                    let layout=(state.tree.rows.is_empty(),state.config.general.language,state.modal.as_ref().map(std::mem::discriminant),state.detail.zoom,state.detail.tab);
-                    if last_layout.replace(layout).is_some_and(|old|old!=layout){
-                        crate::terminal::redraw()?;
-                        terminal=Terminal::new(CrosstermBackend::new(io::stdout()))?;
-                    }
-                    let area = terminal.size()?;
-                    state.small = area.width<80 || area.height<24;
-                    let body = ratatui::layout::Rect::new(0,1,area.width,area.height.saturating_sub(3));
-                    let [left,right] = ui::panels(body);
-                    let detail = if state.detail.zoom {body} else {right};
-                    state.tree.height = left.height.saturating_sub(3) as usize;
-                    state.detail.height = detail.height.saturating_sub(3) as usize;
-                    state.detail.width = detail.width.saturating_sub(2) as usize;
-                    state.logs.height = state.detail.height;
-                    state.logs.width = state.detail.width;
-                    state.tree.follow();
-                    terminal.draw(|frame|ui::draw(frame,&state,&mut hits))?;
-                    state.dirty=false;
-                }
-                continue
+                if let Some(snap) = store.snapshot(&mut version) { update(&mut state, Msg::Stats(snap)); }
+                rt.draw(&mut state, &mut last_layout, &mut hits)?;
+                continue;
             }
         };
         state.now = Local::now();
         if let Msg::Job(JobMsg::Finished(id, _)) = &msg {
-            jobs.remove(id);
+            rt.jobs.remove(id);
         }
         for effect in update(&mut state, msg) {
-            match effect {
-                Effect::Exit => break 'main,
-                Effect::Unregister(project, delete) => {
-                    let roots = state.config.general.stack_roots.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        crate::stacks::unregister(&roots, &project, delete)
-                    })
-                    .await
-                    .map_err(io::Error::other)?;
-                    update(&mut state, Msg::Unregistered(result));
-                    let _ = refresh.send(inventory::InventoryCmd::Refresh);
-                }
-                Effect::Resource(kind, task) => {
-                    let sender = tx.clone();
-                    let client = api.clone();
-                    tokio::spawn(async move {
-                        let result = client.resources(kind, task).await;
-                        let _ = sender.send(Msg::Resources(result)).await;
-                    });
-                }
-                Effect::Create(root, name, web) => {
-                    let sender = tx.clone();
-                    tokio::spawn(async move {
-                        let result = tokio::task::spawn_blocking(move || {
-                            crate::stacks::create(&root, &name, web)
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(io::Error::other(e)));
-                        let _ = sender.send(Msg::Created(result)).await;
-                    });
-                }
-                Effect::Login(_) | Effect::Editor(_) | Effect::Shell(..) => {
-                    let login = matches!(effect, Effect::Login(_));
-                    let (id, name, edit, args) = match effect {
-                        Effect::Login(host) => (String::new(), host, None, vec![]),
-                        Effect::Editor(req) => (String::new(), req.name.clone(), Some(req), vec![]),
-                        Effect::Shell(id, name, args) => (id, name, None, args),
-                        _ => continue,
-                    };
-                    if let Err(e) = input.pause() {
-                        let _ = input.resume();
-                        update(
-                            &mut state,
-                            if login {
-                                Msg::LoginEnded(false)
-                            } else {
-                                Msg::ShellEnded(name, Err(e))
-                            },
-                        );
-                        continue;
-                    }
-                    drop(guard.take());
-                    while events.try_recv().is_ok() {}
-                    let result = tokio::select! {
-                    result=async{
-                    if login{registry::login(&name).await}else if let Some(req)=&edit{crate::stacks::edit(req,file.socket.as_deref()).await}
-                    else{crate::shell::run(&id,&name,&state.config,file.socket.as_deref(),&args).await}
-                    }=>result,
-                    _=term.recv()=>break 'main,
-                    _=hup.recv()=>break 'main
-                    };
-                    guard = Some(TerminalGuard::enter(state.config.general.mouse)?);
-                    // Fresh buffers force a redraw without a cursor-position query over SSH.
-                    terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-                    input.resume()?;
-                    state.now = Local::now();
-                    if login {
-                        update(&mut state, Msg::LoginEnded(matches!(result, Ok(0))));
-                    } else if let Some(req) = edit {
-                        update(&mut state, Msg::Edited(req, matches!(result, Ok(0))));
-                    } else {
-                        update(&mut state, Msg::ShellEnded(name, result));
-                    }
-                    let _ = refresh.send(inventory::InventoryCmd::Refresh);
-                }
-
-                Effect::Fetch(fetch) => {
-                    if let Some(task) = detail_task.take() {
-                        task.abort()
-                    }
-                    let client = api.clone();
-                    let sender = tx.clone();
-                    detail_task = Some(crate::worker::spawn("detail", tx.clone(), move || {
-                        let sender = sender.clone();
-                        let client = client.clone();
-                        let fetch = fetch.clone();
-                        async move {
-                            time::sleep(Duration::from_millis(150)).await;
-                            let _ = sender
-                                .send(Msg::Detail(
-                                    crate::docker::detail::fetch(client, fetch).await,
-                                ))
-                                .await;
-                        }
-                    }));
-                }
-                Effect::Log(open) => {
-                    if let Some(task) = log_task.take() {
-                        task.abort();
-                        tracing::debug!("closed previous log stream")
-                    }
-                    if let Some(open) = open {
-                        let client = api.clone();
-                        let sender = log_tx.clone();
-                        log_task = Some(crate::worker::spawn("logs", tx.clone(), move || {
-                            logs::follow(client.clone(), open.clone(), sender.clone())
-                        }))
-                    }
-                }
-                Effect::CheckPath(path) => {
-                    let sender = tx.clone();
-                    tokio::spawn(async move {
-                        let exists = tokio::fs::try_exists(logs::expand(&path))
-                            .await
-                            .unwrap_or(false);
-                        let _ = sender
-                            .send(Msg::Log(logs::LogMsg::Exists(path, exists)))
-                            .await;
-                    });
-                }
-                Effect::Export(mut req) => {
-                    req.path = logs::expand(&req.path.to_string_lossy());
-                    let sender = tx.clone();
-                    let client = api.clone();
-                    tokio::spawn(async move {
-                        let result = logs::save(client, req).await;
-                        let _ = sender.send(Msg::Log(logs::LogMsg::Saved(result))).await;
-                    });
-                }
-                Effect::Refresh => {
-                    let _ = refresh.send(inventory::InventoryCmd::Refresh);
-                }
-                Effect::Job(id, req) => {
-                    jobs.insert(
-                        id,
-                        tokio::spawn(crate::jobs::run(
-                            api.clone(),
-                            req,
-                            file.socket.clone(),
-                            id,
-                            tx.clone(),
-                        )),
-                    );
-                }
-                Effect::Cancel(id) => {
-                    if let Some(task) = jobs.remove(&id) {
-                        task.abort();
-                        let _ = task.await;
-                        update(
-                            &mut state,
-                            Msg::Job(JobMsg::Finished(id, Status::Cancelled)),
-                        );
-                        let _ = refresh.send(inventory::InventoryCmd::Refresh);
-                    }
-                }
-                Effect::Stats(cmd) => {
-                    let _ = stats_tx.send(cmd);
-                }
-                Effect::Resync(n) => {
-                    let _ = refresh.send(inventory::InventoryCmd::Interval(Duration::from_secs(n)));
-                }
-                Effect::Capture(enabled) => crate::terminal::capture(enabled)?,
-                Effect::Save => {
-                    let l = state.config.general.language;
-                    match file.save(&state) {
-                        Ok(()) => {
-                            state.settings.result = Some(trf(
-                                l,
-                                Key::SettingsSaved,
-                                &[("path", &file.path.display().to_string())],
-                            ))
-                        }
-                        Err(e) => {
-                            let msg = trf(l, Key::SettingsSaveFailed, &[("err", &e.to_string())]);
-                            state.settings.result = Some(msg.clone());
-                            state.notify(msg, 8)
-                        }
-                    }
-                }
+            if matches!(
+                rt.execute(&mut state, effect, &mut signals, &mut events, &mut rx)
+                    .await?,
+                effects::Flow::Exit
+            ) {
+                break 'main;
             }
         }
     }
-    if let Some(task) = log_task {
-        task.abort()
-    }
-    for job in jobs.into_values() {
-        job.abort();
-        let _ = job.await;
-    }
-    drop(stats_tx);
-    let _ = supervisor.await;
-    worker.abort();
-    input.shutdown()
+    rt.shutdown(&mut state, supervisor, worker).await
 }
 
 #[test]

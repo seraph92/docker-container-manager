@@ -1,0 +1,5 @@
+[advisories]
+ignore = [
+    # chrono 0.4: unmaintained advisory with no patched release; tracked for future migration
+    "RUSTSEC-2026-0543",
+]
