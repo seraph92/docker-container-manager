@@ -118,6 +118,7 @@ define_keys! {
  HelpLogOptions => ("Time · Wrap · Horizontal scroll · Save","시각 · 줄바꿈 · 가로 스크롤 · 저장"),
  HelpSettings => ("Select · Change · Close","선택 · 변경 · 닫기"),
  HelpConfirm => ("Confirm · Cancel · Switch button","확정 · 취소 · 버튼 이동"),
+ JobOutputDropped => ("… {n} output lines dropped while the screen was suspended","… 화면이 일시 중단된 동안 출력 {n}줄을 버렸습니다"),
  SettingsHint => ("j/k Select  ←/→ Change  Esc Close","j/k 선택  ←/→ 변경  Esc 닫기"),
  ActQuit => ("Quit","종료"),
  UiTooSmall => ("Terminal too small: {w}×{h} (need 80×24)","터미널이 너무 작습니다: {w}×{h} (80×24 이상 필요)"),

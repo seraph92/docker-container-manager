@@ -11,12 +11,39 @@ use crate::{
 use chrono::Local;
 use ratatui::{Terminal, backend::CrosstermBackend};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{self, Stdout},
     mem::Discriminant,
     path::PathBuf,
     time::Duration,
 };
+
+const SUSPEND_QUEUE: usize = 4096;
+
+pub(super) fn queue_while_suspended(
+    pending: &mut VecDeque<Msg>,
+    dropped: &mut HashMap<u64, usize>,
+    msg: Msg,
+) {
+    match msg {
+        Msg::Frame | Msg::Tick => {}
+        Msg::Inventory(items, projects) => {
+            if let Some(slot) = pending.iter_mut().find(|m| matches!(m, Msg::Inventory(..))) {
+                *slot = Msg::Inventory(items, projects);
+            } else {
+                pending.push_back(Msg::Inventory(items, projects));
+            }
+        }
+        Msg::Job(JobMsg::Output(id, line, err)) => {
+            if pending.len() >= SUSPEND_QUEUE {
+                *dropped.entry(id).or_default() += 1;
+            } else {
+                pending.push_back(Msg::Job(JobMsg::Output(id, line, err)));
+            }
+        }
+        other => pending.push_back(other),
+    }
+}
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
     sync::mpsc,
@@ -301,7 +328,7 @@ impl Runtime {
         kind: Suspend,
         signals: &mut Signals,
         events: &mut mpsc::Receiver<Msg>,
-        _rx: &mut mpsc::Receiver<Msg>,
+        rx: &mut mpsc::Receiver<Msg>,
     ) -> io::Result<Flow> {
         if let Err(e) = self.input.pause() {
             let _ = self.input.resume();
@@ -314,31 +341,75 @@ impl Runtime {
         }
         drop(self.guard.take());
         while events.try_recv().is_ok() {}
-        let result = tokio::select! {
-            result = async {
+        let mut pending = VecDeque::new();
+        let mut dropped = HashMap::new();
+        let result = {
+            let child = async {
                 match &kind {
                     Suspend::Login(host) => registry::login(host).await,
-                    Suspend::Editor(req) => crate::stacks::edit(req, self.file.socket.as_deref()).await,
-                    Suspend::Shell(id, name, args) => crate::shell::run(id, name, &state.config, self.file.socket.as_deref(), args).await,
+                    Suspend::Editor(req) => {
+                        crate::stacks::edit(req, self.file.socket.as_deref()).await
+                    }
+                    Suspend::Shell(id, name, args) => {
+                        crate::shell::run(
+                            id,
+                            name,
+                            &state.config,
+                            self.file.socket.as_deref(),
+                            args,
+                        )
+                        .await
+                    }
                 }
-            } => result,
-            _ = signals.term.recv() => return Ok(Flow::Exit),
-            _ = signals.hup.recv() => return Ok(Flow::Exit),
+            };
+            tokio::pin!(child);
+            loop {
+                tokio::select! {
+                    result = &mut child => break result,
+                    Some(msg) = rx.recv() => queue_while_suspended(&mut pending, &mut dropped, msg),
+                    _ = signals.term.recv() => return Ok(Flow::Exit),
+                    _ = signals.hup.recv() => return Ok(Flow::Exit),
+                }
+            }
         };
         self.guard = Some(TerminalGuard::enter(state.config.general.mouse)?);
         // Fresh buffers force a redraw without a cursor-position query over SSH.
         self.terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
         self.input.resume()?;
         state.now = Local::now();
+        let mut deferred = Vec::new();
+        let lang = state.config.general.language;
+        for msg in pending {
+            if let Msg::Job(JobMsg::Finished(id, _)) = &msg {
+                if let Some(n) = dropped.remove(id) {
+                    let note = trf(lang, Key::JobOutputDropped, &[("n", &n.to_string())]);
+                    deferred.extend(update(state, Msg::Job(JobMsg::Output(*id, note, true))));
+                }
+                self.jobs.remove(id);
+            }
+            deferred.extend(update(state, msg));
+        }
+        for (id, n) in dropped {
+            let note = trf(lang, Key::JobOutputDropped, &[("n", &n.to_string())]);
+            deferred.extend(update(state, Msg::Job(JobMsg::Output(id, note, true))));
+        }
         match kind {
             Suspend::Login(_) => {
-                update(state, Msg::LoginEnded(matches!(result, Ok(0))));
+                deferred.extend(update(state, Msg::LoginEnded(matches!(result, Ok(0)))));
             }
             Suspend::Editor(req) => {
-                update(state, Msg::Edited(req, matches!(result, Ok(0))));
+                deferred.extend(update(state, Msg::Edited(req, matches!(result, Ok(0)))));
             }
             Suspend::Shell(_, name, _) => {
-                update(state, Msg::ShellEnded(name, result));
+                deferred.extend(update(state, Msg::ShellEnded(name, result)));
+            }
+        }
+        for effect in deferred {
+            if matches!(
+                Box::pin(self.execute(state, effect, signals, events, rx)).await?,
+                Flow::Exit
+            ) {
+                return Ok(Flow::Exit);
             }
         }
         let _ = self.refresh.send(InventoryCmd::Refresh);
@@ -416,5 +487,56 @@ mod tests {
         let effects = update(&mut state, done);
         assert!(effects.iter().any(|e| matches!(e, Effect::Refresh)));
         handle.await.unwrap();
+    }
+
+    #[test]
+    fn suspend_queue_preserves_finished_and_latest_inventory() {
+        let mut pending = VecDeque::new();
+        let mut dropped = HashMap::new();
+        for i in 0..5000 {
+            queue_while_suspended(
+                &mut pending,
+                &mut dropped,
+                Msg::Job(JobMsg::Output(7, format!("line {i}"), false)),
+            );
+        }
+        queue_while_suspended(
+            &mut pending,
+            &mut dropped,
+            Msg::Job(JobMsg::Finished(7, Status::Succeeded)),
+        );
+        queue_while_suspended(&mut pending, &mut dropped, Msg::Tick);
+        queue_while_suspended(&mut pending, &mut dropped, Msg::Frame);
+        assert_eq!(dropped.get(&7), Some(&(5000 - SUSPEND_QUEUE)));
+        assert!(matches!(
+            pending.back(),
+            Some(Msg::Job(JobMsg::Finished(7, Status::Succeeded)))
+        ));
+
+        let mut inv_pending = VecDeque::new();
+        let mut inv_dropped = HashMap::new();
+        for n in 1..=3 {
+            let projects = vec![ProjectInfo {
+                key: ProjectKey::Compose(format!("p{n}")),
+                working_dir: None,
+                config_files: vec![],
+                containers: vec![],
+                files_ok: false,
+                missing: vec![],
+                ghost: false,
+            }];
+            queue_while_suspended(
+                &mut inv_pending,
+                &mut inv_dropped,
+                Msg::Inventory(vec![], projects),
+            );
+        }
+        assert_eq!(inv_pending.len(), 1);
+        match inv_pending.pop_front() {
+            Some(Msg::Inventory(_, projects)) => {
+                assert_eq!(projects[0].key, ProjectKey::Compose("p3".into()));
+            }
+            _ => panic!("expected latest Inventory"),
+        }
     }
 }
