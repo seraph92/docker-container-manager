@@ -267,7 +267,12 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             let l = s.config.general.language;
             match outcome {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    s.notify(tr(l, Key::EditorNotFound).into(), 6)
+                    let msg = if s.config.general.editor == "auto" {
+                        tr(l, Key::EditorNotFound).into()
+                    } else {
+                        trf(l, Key::EditorMissing, &[("cmd", &s.config.general.editor)])
+                    };
+                    s.notify(msg, 6)
                 }
                 Err(e) => s.notify(e.to_string(), 6),
                 Ok(out) if !out.editor_ok => s.notify(tr(l, Key::EditFailed).into(), 6),
@@ -649,6 +654,7 @@ fn init_state(
     state.settings.log_path = file.log_path.clone();
     state.settings.original_shell = state.config.shell.candidates.clone();
     state.settings.original_editor = state.config.general.editor.clone();
+    state.settings.available_editors = crate::stacks::available_editors();
     state.no_color = std::env::var_os("NO_COLOR").is_some();
     let lang = state.config.general.language;
     match warning {

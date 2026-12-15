@@ -177,6 +177,7 @@ define_keys! {
  SettingsEditor => ("Compose editor","Compose 편집기"),
  SettingsEditorAuto => ("auto (VISUAL/EDITOR)","자동 (VISUAL/EDITOR)"),
  SettingsEditorCustom => ("custom ({cmd})","사용자 지정 ({cmd})"),
+ EditorMissing => ("Editor not found: {cmd}","편집기를 찾을 수 없습니다: {cmd}"),
  SettingsHint => ("j/k Select  ←/→ Change  Esc Close","j/k 선택  ←/→ 변경  Esc 닫기"),
  ActQuit => ("Quit","종료"),
  UiTooSmall => ("Terminal too small: {w}×{h} (need 80×24)","터미널이 너무 작습니다: {w}×{h} (80×24 이상 필요)"),

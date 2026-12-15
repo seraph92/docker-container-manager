@@ -36,6 +36,21 @@ fn split_ascii_whitespace(raw: &OsStr) -> Vec<OsString> {
         .collect()
 }
 
+pub fn available_editors() -> Vec<String> {
+    let mut out = vec!["auto".to_owned()];
+    let path_var = std::env::var_os("PATH");
+    let dirs: Vec<PathBuf> = path_var
+        .as_deref()
+        .map(|p| std::env::split_paths(p).collect())
+        .unwrap_or_default();
+    for name in ["nano", "vim", "nvim", "vi"] {
+        if dirs.iter().any(|d| d.join(name).is_file()) {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
 pub fn editor_candidates(
     configured: &str,
     visual: Option<OsString>,

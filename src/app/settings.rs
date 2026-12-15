@@ -4,6 +4,7 @@ use crate::i18n::Lang;
 pub struct Settings {
     pub original_shell: Vec<String>,
     pub original_editor: String,
+    pub available_editors: Vec<String>,
     pub lang_changed: bool,
     pub reset: bool,
     pub result: Option<String>,
@@ -205,7 +206,11 @@ impl AppState {
                     cycle(&c.alerts.restart_loop_window_secs, &[60, 300, 600], delta)
             }
             15 => {
-                let mut list = editors();
+                let mut list = if self.settings.available_editors.is_empty() {
+                    editors()
+                } else {
+                    self.settings.available_editors.clone()
+                };
                 let original = &self.settings.original_editor;
                 if !original.is_empty() && !list.contains(original) {
                     list.insert(0, original.clone());
