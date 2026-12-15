@@ -13,6 +13,20 @@ pub fn command(
     op: Op,
     socket: Option<&Path>,
 ) -> Command {
+    let mut cmd = base(name, dir, files, socket);
+    cmd.arg(op.command());
+    if matches!(op, Op::Up | Op::Build | Op::Recreate) {
+        cmd.arg("-d");
+    }
+    if op == Op::Build {
+        cmd.arg("--build");
+    }
+    if op == Op::Recreate {
+        cmd.arg("--force-recreate");
+    }
+    cmd
+}
+pub fn base(name: &str, dir: &Path, files: &[PathBuf], socket: Option<&Path>) -> Command {
     let mut cmd = Command::new("docker");
     cmd.args(["compose", "--ansi", "never", "--progress", "plain", "-p"])
         .arg(name)
@@ -20,10 +34,6 @@ pub fn command(
         .arg(dir);
     for file in files {
         cmd.arg("-f").arg(file);
-    }
-    cmd.arg(op.command());
-    if op == Op::Up {
-        cmd.arg("-d");
     }
     if let Some(socket) = socket {
         let mut host = OsString::from("unix://");
@@ -71,5 +81,13 @@ fn arguments() {
             cmd.as_std().get_envs().next().unwrap().1.unwrap(),
             "unix:///tmp/d.sock"
         )
+    }
+}
+#[test]
+fn build_and_recreate_flags() {
+    for (op, flag) in [(Op::Build, "--build"), (Op::Recreate, "--force-recreate")] {
+        let cmd = command("demo", Path::new("/tmp"), &[], op, None);
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        assert!(args.ends_with(&["up", "-d", flag].map(std::ffi::OsStr::new)))
     }
 }

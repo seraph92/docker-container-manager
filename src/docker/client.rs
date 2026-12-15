@@ -228,6 +228,14 @@ impl DockerApi for BollardDocker {
             Op::Start => self.0.start_container(id, None).await.map(|_| ())?,
             Op::Stop => self.0.stop_container(id, None).await.map(|_| ())?,
             Op::Restart => self.0.restart_container(id, None).await.map(|_| ())?,
+            Op::Remove => {
+                self.0
+                    .remove_container(
+                        id,
+                        None::<bollard::query_parameters::RemoveContainerOptions>,
+                    )
+                    .await?
+            }
             Op::Kill => {
                 self.0
                     .kill_container(
@@ -295,6 +303,9 @@ impl DockerApi for BollardDocker {
             .follow(req.follow)
             .timestamps(req.timestamps)
             .tail(&req.tail.map_or_else(|| "all".into(), |n| n.to_string()));
+        if let Some(end) = req.until_unix {
+            opts = opts.until(end)
+        }
         if let Some(since) = req.since_unix {
             opts = opts.since(since.clamp(0, i32::MAX as i64) as i32)
         }

@@ -17,11 +17,20 @@ pub enum InventoryCmd {
 }
 pub async fn run<D: DockerApi>(
     api: D,
+    interval: Duration,
+    commands: mpsc::UnboundedReceiver<InventoryCmd>,
+    tx: mpsc::Sender<Msg>,
+) {
+    with_roots(api, interval, commands, tx, vec![]).await
+}
+pub async fn with_roots<D: DockerApi>(
+    api: D,
     mut interval: Duration,
     mut commands: mpsc::UnboundedReceiver<InventoryCmd>,
     tx: mpsc::Sender<Msg>,
+    roots: Vec<std::path::PathBuf>,
 ) {
-    let mut previous = Vec::new();
+    let mut previous: Vec<ProjectInfo> = Vec::new();
     loop {
         let mut events = api.events();
         let mut next = Instant::now();
@@ -49,7 +58,21 @@ pub async fn run<D: DockerApi>(
                     break;
                 }
             };
+            let dirs = roots.clone();
             let Ok((items, projects)) = tokio::task::spawn_blocking(move || {
+                let dirs: Vec<_> = dirs.iter().filter_map(|d| d.canonicalize().ok()).collect();
+                previous.retain(|p| {
+                    !p.working_dir
+                        .as_ref()
+                        .is_some_and(|d| dirs.iter().any(|r| d.parent() == Some(r)))
+                });
+                previous.extend(crate::stacks::scan(&dirs).into_iter().filter(|p| {
+                    !items.iter().any(|c| {
+                        c.compose
+                            .as_ref()
+                            .is_some_and(|m| m.working_dir == p.working_dir)
+                    })
+                }));
                 let projects = group(&items, &previous, &Local);
                 (items, projects)
             })
@@ -154,6 +177,8 @@ mod tests {
                 id: id.into(),
                 tail: Some(10),
                 since: None,
+                until: None,
+                sources: vec![],
             };
             let task = tokio::spawn(logs::follow(api.clone(), open, tx.clone()));
             let Some(Msg::Log(logs::LogMsg::Lines(actual, lines))) =

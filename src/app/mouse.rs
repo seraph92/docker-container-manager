@@ -8,6 +8,17 @@ impl AppState {
         }
         self.dirty = true;
         match g {
+            Gesture::Context(target) => {
+                if self.modal.is_none()
+                    && let ListRow(row) | ListToggle(row) = target
+                    && let Some(i) = self.tree.rows.iter().position(|r| r == &row)
+                {
+                    self.tree.select(i);
+                    self.tree.editing = false;
+                    self.detail.focus = false;
+                    self.tools.menu = Some(row);
+                }
+            }
             Gesture::Click(target, double) => {
                 if self.modal.is_some() {
                     match (self.modal.as_mut(), target) {

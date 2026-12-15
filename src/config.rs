@@ -27,6 +27,7 @@ macro_rules! section {
  }
 }
 section!(General {
+    stack_roots: Vec<PathBuf> = vec![],
     language: Lang = Lang::En,
     mouse: bool = true
 });
@@ -160,6 +161,11 @@ impl Config {
         }
     }
     pub fn expand_home(&mut self, home: &Path) {
+        for root in &mut self.general.stack_roots {
+            if let Ok(suffix) = root.strip_prefix("~") {
+                *root = home.join(suffix)
+            }
+        }
         if let Ok(suffix) = self.logs.save_dir.strip_prefix("~") {
             self.logs.save_dir = home.join(suffix)
         }

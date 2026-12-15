@@ -22,6 +22,7 @@ pub enum Modal {
 pub struct Operations {
     pub jobs: VecDeque<Job>,
     pub history: VecDeque<String>,
+    pub history_dirty: bool,
     pub unseen: usize,
     pub docker: bool,
     pub compose: Option<String>,
@@ -33,8 +34,9 @@ pub struct Operations {
 }
 impl Operations {
     pub fn history(&mut self, now: DateTime<Local>, text: String) {
+        self.history_dirty = true;
         self.history
-            .push_front(format!("{}  {text}", now.format("%H:%M:%S")));
+            .push_front(format!("{}  {text}", now.format("%F %H:%M:%S")));
         self.history.truncate(500)
     }
     pub fn running(&self) -> impl Iterator<Item = &Job> {
@@ -121,7 +123,7 @@ impl AppState {
             .ok_or_else(|| msg(Key::ToastSelectContainer))?;
         let req = match &target {
             TreeSel::Project(ProjectKey::Compose(name)) => {
-                if op == Op::Kill {
+                if matches!(op, Op::Kill | Op::Remove | Op::Recreate) {
                     return Err(msg(Key::ToastSelectContainer));
                 }
                 let p = self
@@ -147,12 +149,13 @@ impl AppState {
                         )],
                     ));
                 }
-                if p.ghost && op != Op::Up {
+                if p.ghost && !matches!(op, Op::Up | Op::Build) {
                     return Err(msg(Key::ToastGhostOnlyUp));
                 }
                 Request {
                     target: target.clone(),
                     op,
+                    service: None,
                     name: name.clone(),
                     project: Some(p.key.clone()),
                     ids: p.containers.clone(),
@@ -162,7 +165,7 @@ impl AppState {
             }
             TreeSel::Project(_) => return Err(msg(Key::ToastSelectProject)),
             TreeSel::Container(id) => {
-                if matches!(op, Op::Up | Op::Down | Op::Pull) {
+                if matches!(op, Op::Up | Op::Down | Op::Pull | Op::Build) {
                     return Err(msg(Key::ToastSelectProject));
                 }
                 let c = self
@@ -170,12 +173,50 @@ impl AppState {
                     .items
                     .get(id)
                     .ok_or_else(|| msg(Key::ToastContainerGone))?;
+                if op == Op::Recreate {
+                    let meta = c
+                        .compose
+                        .as_ref()
+                        .filter(|m| !m.oneoff && !m.service.is_empty())
+                        .ok_or_else(|| msg(Key::ToastSelectProject))?;
+                    let p = self
+                        .tree
+                        .parent(id)
+                        .filter(|p| p.files_ok)
+                        .ok_or_else(|| msg(Key::ToastSelectProject))?;
+                    if self.ops.compose.is_none() {
+                        return Err(msg(Key::ToastComposeUnavailable));
+                    }
+                    let req = Request {
+                        target: TreeSel::Project(p.key.clone()),
+                        name: meta.project.clone(),
+                        project: Some(p.key.clone()),
+                        ids: p
+                            .containers
+                            .iter()
+                            .filter(|id| {
+                                self.tree.items[*id]
+                                    .compose
+                                    .as_ref()
+                                    .is_some_and(|m| m.service == meta.service)
+                            })
+                            .cloned()
+                            .collect(),
+                        dir: p.working_dir.clone(),
+                        files: p.config_files.clone(),
+                        op,
+                        service: Some(meta.service.clone()),
+                    };
+                    self.available(&req)?;
+                    return Ok(req);
+                }
                 if op == Op::Kill && c.state != ContainerState::Running {
                     return Err(msg(Key::ToastNotRunning));
                 }
                 Request {
                     target: target.clone(),
                     op,
+                    service: None,
                     name: c.name.clone(),
                     project: c
                         .compose
@@ -213,7 +254,10 @@ impl AppState {
             Ok(req) => {
                 self.modal = Some(Modal::Confirm {
                     request: Some(req),
-                    cancel: matches!(op, Op::Kill | Op::Down),
+                    cancel: matches!(
+                        op,
+                        Op::Kill | Op::Down | Op::Remove | Op::Recreate | Op::Build
+                    ),
                 })
             }
             Err(e) => self.notify(e, 4),

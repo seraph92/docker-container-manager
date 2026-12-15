@@ -17,22 +17,33 @@ for candidate do
 done
 printf '%s\n' "$msg" >&2
 exit 127"#;
-fn command(id: &str, config: &Config, socket: Option<&Path>, term: bool) -> Command {
+fn command(
+    id: &str,
+    config: &Config,
+    socket: Option<&Path>,
+    term: bool,
+    args: &[String],
+) -> Command {
     let mut cmd = Command::new("docker");
     cmd.args(["exec", "-it"]);
     if config.shell.pass_term && term {
         cmd.args(["-e", "TERM"]);
     }
-    cmd.arg(id).args([
-        "sh",
-        "-c",
-        SELECT,
-        "dcm",
-        tr(config.general.language, Key::ShellMissing),
-    ]);
-    for candidate in &config.shell.candidates {
-        if valid_candidate(candidate) {
-            cmd.arg(candidate);
+    cmd.arg(id);
+    if !args.is_empty() {
+        cmd.args(args);
+    } else {
+        cmd.args([
+            "sh",
+            "-c",
+            SELECT,
+            "dcm",
+            tr(config.general.language, Key::ShellMissing),
+        ]);
+        for candidate in &config.shell.candidates {
+            if valid_candidate(candidate) {
+                cmd.arg(candidate);
+            }
         }
     }
     if let Some(p) = socket {
@@ -44,7 +55,13 @@ fn command(id: &str, config: &Config, socket: Option<&Path>, term: bool) -> Comm
         .kill_on_drop(true);
     cmd
 }
-pub async fn run(id: &str, name: &str, config: &Config, socket: Option<&Path>) -> io::Result<i32> {
+pub async fn run(
+    id: &str,
+    name: &str,
+    config: &Config,
+    socket: Option<&Path>,
+    args: &[String],
+) -> io::Result<i32> {
     let lang = config.general.language;
     writeln!(
         io::stdout(),
@@ -52,7 +69,7 @@ pub async fn run(id: &str, name: &str, config: &Config, socket: Option<&Path>) -
         trf(lang, Key::ShellBanner, &[("name", name)])
     )?;
     let start = Instant::now();
-    let status = command(id, config, socket, std::env::var_os("TERM").is_some())
+    let status = command(id, config, socket, std::env::var_os("TERM").is_some(), args)
         .status()
         .await?;
     if !status.success() && start.elapsed() < Duration::from_secs(2) {
@@ -75,7 +92,7 @@ pub async fn run(id: &str, name: &str, config: &Config, socket: Option<&Path>) -
 fn candidates() {
     let mut c = Config::default();
     c.shell.candidates.push("bad;echo".into());
-    let cmd = command("abc", &c, None, true);
+    let cmd = command("abc", &c, None, true, &[]);
     let args = cmd
         .as_std()
         .get_args()

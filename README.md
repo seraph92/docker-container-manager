@@ -18,7 +18,8 @@ For a complete walkthrough, see the [User Manual](docs/user-manual.md).
 - **Log Viewer**: Live follow, scroll-back pause (`PAUSED +N`), smart-case search, ANSI rendering or stripping, timestamp/wrap toggles, and `0600` file export (buffer or full log).
 - **Interactive Shell (`docker exec -it`)**: Attach to a running container using configurable shell candidates (`bash`, `sh`, etc.) and cleanly restore the TUI on `exit`.
 - **Inspect, Processes & YAML**: View container inspect details (with secret env masking toggle and label expansion), `top` process tables, and Compose YAML files with line numbers.
-- **History & Alerts**: Track unexpected container exits (`die`), OOM events, healthcheck transitions, and job results in session history.
+- **History & Alerts**: Track unexpected container exits (`die`), OOM events, healthcheck transitions, and job results in persistent history.
+- [Phase 2 controls](docs/user-manual.md#phase-2-controls) include stack editing and templates, resource tabs, and project logs.
 - **Bilingual & Accessible**: English (default) and Korean UI, full keyboard and mouse support (click, double-click, wheel), and `NO_COLOR` mode.
 
 ## Supported Platforms
@@ -90,7 +91,7 @@ Press `/` in the list to filter by container, project, or service name, then pre
 - **Mouse**: Double-click a container to open logs, double-click a project or click its triangle to expand/collapse, and scroll the panel under the pointer. Use `Shift`+drag or press `M` to disable mouse capture when copying text.
 - **Project Locking & Ghost State**: Concurrent operations on the same target or parent/child targets are locked while a job runs. Projects whose containers disappear remain in a dimmed `ghost` state during the session if their working directory is known, allowing `u` (`compose up -d`).
 - **Shell**: Type `exit` to return to the TUI. If shell startup fails, read the error and press `Enter` to return.
-- **Log Search & Retention**: Search is case-sensitive only when the query contains uppercase characters. Scrolling up pauses follow and shows `PAUSED +N`. Session limits: 500 history entries, 50 jobs, 5,000 job output lines, and 1 MiB per YAML file.
+- **Log Search & Retention**: Search is case-sensitive only when the query contains uppercase characters. Scrolling up pauses follow and shows `PAUSED +N`. Retention limits: 500 history entries, 50 jobs, 5,000 job output lines, and 1 MiB per YAML file.
 
 ## Configuration
 

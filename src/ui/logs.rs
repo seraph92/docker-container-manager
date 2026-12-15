@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    app::logbuf::ranges,
-    docker::{LogStream, logs::LogLine},
-};
+use crate::docker::{LogStream, logs::LogLine};
 use ansi_to_tui::IntoText;
 use ratatui::text::{Line, Span};
 
@@ -13,9 +10,19 @@ pub fn title(s: &AppState) -> Line<'static> {
         .id
         .as_ref()
         .and_then(|id| s.tree.items.get(id))
-        .map_or("", |c| &c.name);
+        .map_or_else(
+            || log.id.as_deref().unwrap_or_default(),
+            |c| c.name.as_str(),
+        );
     let label = trf(l, Key::LogsTitle, &[("name", name)]);
-    let status = if log.paused.is_some() {
+    let status = if log.period != (None, None) {
+        format!(
+            "{}…{}",
+            log.period.0.unwrap_or(0),
+            log.period.1.unwrap_or(0)
+        )
+        .cyan()
+    } else if log.paused.is_some() {
         trf(l, Key::LogsPaused, &[("n", &log.added.to_string())]).yellow()
     } else {
         tr(l, Key::LogsFollow).green()
@@ -60,7 +67,7 @@ fn line<'a>(s: &AppState, item: &'a LogLine) -> Line<'a> {
             .dark_gray(),
         )
     }
-    let matches = ranges(&item.plain, &log.buf.query);
+    let matches = log.buf.highlights(&item.plain);
     if !matches.is_empty() {
         let current = log.buf.current.and_then(|i| log.buf.matches.get(i)) == Some(&item.seq);
         let mut start = 0;

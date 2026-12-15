@@ -13,6 +13,7 @@ pub struct LogBuffer {
     pub cap: usize,
     next: u64,
     pub query: String,
+    pattern: Option<regex::Regex>,
     pub matches: VecDeque<u64>,
     pub current: Option<usize>,
 }
@@ -39,10 +40,20 @@ pub fn ranges(text: &str, q: &str) -> Vec<std::ops::Range<usize>> {
         .collect()
 }
 impl LogBuffer {
+    pub fn highlights(&self, text: &str) -> Vec<std::ops::Range<usize>> {
+        match &self.pattern {
+            Some(re) => re
+                .find_iter(text)
+                .filter(|m| !m.is_empty())
+                .map(|m| m.range())
+                .collect(),
+            None => ranges(text, &self.query),
+        }
+    }
     pub fn push(&mut self, mut line: LogLine) {
         line.seq = self.next;
         self.next += 1;
-        if !ranges(&line.plain, &self.query).is_empty() {
+        if !self.highlights(&line.plain).is_empty() {
             self.matches.push_back(line.seq)
         }
         self.lines.push_back(line);
@@ -59,11 +70,14 @@ impl LogBuffer {
         }
     }
     pub fn search(&mut self, q: String) {
+        self.pattern = q
+            .strip_prefix("re:")
+            .and_then(|pattern| regex::Regex::new(pattern).ok());
         self.query = q;
         self.matches = self
             .lines
             .iter()
-            .filter(|l| !ranges(&l.plain, &self.query).is_empty())
+            .filter(|l| !self.highlights(&l.plain).is_empty())
             .map(|l| l.seq)
             .collect();
         self.current = None
@@ -76,6 +90,8 @@ impl LogBuffer {
 pub struct Logs {
     pub id: Option<String>,
     pub session: u64,
+    pub sources: Vec<(String, String)>,
+    pub period: (Option<i64>, Option<i32>),
     pub active: bool,
     pub loading: bool,
     pub ended: bool,
@@ -188,7 +204,26 @@ pub enum LogAction {
 impl AppState {
     pub fn sync_log(&mut self, inventory: bool, fx: &mut Vec<Effect>) {
         let log = &mut self.logs;
+        let mut sources = vec![];
+        let project_id;
         let target = match &self.tree.selected {
+            Some(row @ TreeSel::Project(ProjectKey::Compose(name)))
+                if self.detail.tab == Tab::Logs =>
+            {
+                sources = self
+                    .tree
+                    .ids(row)
+                    .iter()
+                    .filter_map(|id| {
+                        self.tree
+                            .items
+                            .get(id)
+                            .map(|c| (id.clone(), c.name.clone()))
+                    })
+                    .collect();
+                project_id = format!("@{name}");
+                Some(&project_id)
+            }
             Some(TreeSel::Container(id)) if self.detail.tab == Tab::Logs => Some(id),
             _ => None,
         };
@@ -201,24 +236,40 @@ impl AppState {
             }
             return;
         };
-        let same = log.id.as_ref() == Some(id);
+        let same = log.id.as_ref() == Some(id) && log.sources == sources;
         let restart = inventory
             && same
             && log.active
             && log.ended
-            && self.tree.items[id].state == ContainerState::Running;
+            && log.period.1.is_none()
+            && std::iter::once(id)
+                .chain(sources.iter().map(|(id, _)| id))
+                .any(|key| {
+                    self.tree
+                        .items
+                        .get(key)
+                        .is_some_and(|c| c.state == ContainerState::Running)
+                });
         if same && log.active && !restart {
             return;
         }
         if !same {
             *log = Logs {
                 id: Some(id.clone()),
+                sources,
                 session: log.session,
                 wrap: self.config.logs.wrap,
                 timestamps: self.config.logs.timestamps,
                 ..Default::default()
             };
             log.buf.cap = self.config.logs.buffer_lines as usize;
+        }
+        if id.starts_with('@') && log.sources.is_empty() {
+            log.session += 1;
+            log.active = true;
+            log.ended = true;
+            fx.push(Effect::Log(None));
+            return;
         }
         if restart {
             let marker = tr(self.config.general.language, Key::LogsReconnected);
@@ -237,12 +288,14 @@ impl AppState {
         fx.push(Effect::Log(Some(Open {
             session: log.session,
             id: id.clone(),
-            tail: if log.last.is_some() {
+            tail: if log.last.is_some() || log.period != (None, None) {
                 None
             } else {
                 Some(self.config.logs.tail_lines as u32)
             },
-            since: log.last.map(|t| t.timestamp()),
+            since: log.last.map(|t| t.timestamp()).or(log.period.0),
+            until: log.period.1,
+            sources: log.sources.clone(),
         })));
     }
     pub fn receive_logs(&mut self, msg: LogMsg) {
@@ -322,22 +375,23 @@ impl AppState {
             }
             Save => {
                 if let Some(id) = &log.id
-                    && let Some(c) = self.tree.items.get(id)
+                    && let Some(name) = self
+                        .tree
+                        .items
+                        .get(id)
+                        .map(|c| c.name.as_str())
+                        .or_else(|| id.strip_prefix('@'))
                 {
                     let path = self
                         .config
                         .logs
                         .save_dir
-                        .join(format!(
-                            "{}-{}.log",
-                            c.name,
-                            self.now.format("%Y%m%d-%H%M%S")
-                        ))
+                        .join(format!("{}-{}.log", name, self.now.format("%Y%m%d-%H%M%S")))
                         .display()
                         .to_string();
                     self.modal = Some(Modal::Save(SaveForm {
                         id: id.clone(),
-                        name: c.name.clone(),
+                        name: name.into(),
                         path: Edit::new(path.clone()),
                         field: 0,
                         full: false,
@@ -358,7 +412,7 @@ impl AppState {
             Esc => return fx,
             Tab => form.field = (form.field + 1) % 5,
             BackTab => form.field = (form.field + 4) % 5,
-            Char(' ') if form.field == 0 => form.full = !form.full,
+            Char(' ') if form.field == 0 && !form.id.starts_with('@') => form.full = !form.full,
             Char(' ') if form.field == 2 => form.timestamps = !form.timestamps,
             Enter if form.field == 4 => return fx,
             Enter => {
@@ -396,6 +450,13 @@ impl AppState {
                 Enter => {
                     let query = std::mem::take(&mut edit.text);
                     self.logs.edit = None;
+                    if query.starts_with("re:") && regex::Regex::new(&query[3..]).is_err() {
+                        self.notify(
+                            tr(self.config.general.language, Key::InvalidValue).into(),
+                            4,
+                        );
+                        return Some(vec![]);
+                    }
                     self.logs.buf.search(query);
                     self.logs.jump(false);
                     self.toast = None;
@@ -462,4 +523,13 @@ mod tests {
             2
         )
     }
+}
+#[test]
+fn regex_highlights() {
+    let mut buffer = LogBuffer::default();
+    buffer.search("re:오류[0-9]+".into());
+    let line = "오류12 오류";
+    let hits = buffer.highlights(line);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(&line[hits[0].clone()], "오류12");
 }

@@ -12,6 +12,7 @@ pub struct LogRequest {
     pub follow: bool,
     pub tail: Option<u32>,
     pub since_unix: Option<i64>,
+    pub until_unix: Option<i32>,
     pub timestamps: bool,
 }
 
@@ -117,6 +118,8 @@ pub struct Open {
     pub id: String,
     pub tail: Option<u32>,
     pub since: Option<i64>,
+    pub until: Option<i32>,
+    pub sources: Vec<(String, String)>,
 }
 pub enum LogMsg {
     Lines(u64, Vec<LogLine>),
@@ -128,16 +131,35 @@ pub async fn follow<D: DockerApi>(api: D, open: Open, tx: mpsc::Sender<Msg>) {
     time::sleep(Duration::from_millis(150)).await;
     let session = open.session;
     tracing::debug!(session, "opening log stream");
-    let mut stream = api.logs(
-        &open.id,
-        LogRequest {
-            tail: open.tail,
-            since_unix: open.since,
-            follow: true,
-            timestamps: true,
-        },
-    );
-    let mut parts = Assemblers::default();
+    let project = !open.sources.is_empty();
+    let sources = if project {
+        open.sources
+    } else {
+        vec![(open.id, String::new())]
+    };
+    let mut stream = futures::stream::select_all(sources.iter().enumerate().map(|(i, (id, _))| {
+        api.logs(
+            id,
+            LogRequest {
+                tail: open.tail,
+                since_unix: open.since,
+                until_unix: open.until,
+                follow: open.until.is_none(),
+                timestamps: true,
+            },
+        )
+        .map(move |chunk| (i, chunk))
+    }));
+    let mut parts: Vec<_> = sources.iter().map(|_| Assemblers::default()).collect();
+    let tag = |i: usize, lines: &mut [LogLine]| {
+        if project {
+            for line in lines {
+                let name = &sources[i].1;
+                line.plain = format!("[{name}] {}", line.plain);
+                line.styled = format!("[{name}] {}", line.styled);
+            }
+        }
+    };
     let mut lines = Vec::new();
     let mut flush = time::interval(Duration::from_millis(50));
     let error = loop {
@@ -145,8 +167,8 @@ pub async fn follow<D: DockerApi>(api: D, open: Open, tx: mpsc::Sender<Msg>) {
         _=tx.closed()=>return,
         _=flush.tick()=>{},
         chunk=stream.next()=>match chunk{
-        Some(Ok(data))=>{parts.feed(data,&mut lines);if lines.len()<500{continue}},
-        Some(Err(e))=>break Some(e.to_string()),
+        Some((i,Ok(data)))=>{let n=lines.len();parts[i].feed(data,&mut lines);tag(i,&mut lines[n..]);if lines.len()<500{continue}},
+        Some((i,Err(e)))=>{if !project{break Some(e.to_string())} lines.push(LogLine::parse(&format!("[{}] {e}",sources[i].1),LogStream::Stderr))},
         None=>break None,
         }
         }
@@ -159,7 +181,11 @@ pub async fn follow<D: DockerApi>(api: D, open: Open, tx: mpsc::Sender<Msg>) {
             return;
         }
     };
-    parts.finish(&mut lines);
+    for (i, part) in parts.iter_mut().enumerate() {
+        let n = lines.len();
+        part.finish(&mut lines);
+        tag(i, &mut lines[n..]);
+    }
     if !lines.is_empty() {
         let _ = tx.send(Msg::Log(LogMsg::Lines(session, lines))).await;
     }
@@ -217,6 +243,7 @@ pub async fn save<D: DockerApi>(api: D, req: Export) -> io::Result<PathBuf> {
                     timestamps: true,
                     tail: None,
                     since_unix: None,
+                    until_unix: None,
                 },
             );
             let mut parts = Assemblers::default();

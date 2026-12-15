@@ -10,6 +10,7 @@ pub struct Mouse {
 }
 #[derive(Debug, PartialEq)]
 pub enum Gesture {
+    Context(HitTarget),
     Click(HitTarget, bool),
     Wheel(HitTarget, isize),
 }
@@ -18,6 +19,7 @@ impl Mouse {
         let pos = Position::new(e.column, e.row);
         let target = hits.hit(pos)?;
         match e.kind {
+            MouseEventKind::Down(MouseButton::Right) => Some(Gesture::Context(target)),
             MouseEventKind::Down(MouseButton::Left) => {
                 let double = self.last.is_some_and(|(p, t)| {
                     p == pos && now.saturating_duration_since(t) <= Duration::from_millis(400)

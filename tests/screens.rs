@@ -184,3 +184,73 @@ fn scrolled_mouse_selection() {
     update(&mut s, Msg::Mouse(Gesture::Click(hit, false)));
     assert_eq!(s.tree.selected, Some(wanted));
 }
+
+#[test]
+fn phase_two_controls() {
+    use dcm::{
+        app::{Effect, operations::Modal},
+        docker::resources::*,
+        jobs::Op,
+    };
+    use ratatui::crossterm::event::{Event, KeyCode::*, KeyEvent};
+    let key = |code| Msg::Input(Event::Key(KeyEvent::from(code)));
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        s.ops.docker = true;
+        s.ops.compose = Some("5".into());
+        s.tree.projects[0].files_ok = true;
+        s.tree.projects[0].config_files = vec!["/demo/compose.yml".into()];
+        assert!(matches!(
+            update(&mut s, key(F(3))).as_slice(),
+            [Effect::Editor(_)]
+        ));
+        let req = s.request(Op::Up).unwrap();
+        update(&mut s, Msg::Edited(req.clone(), false));
+        assert!(s.modal.is_none());
+        update(&mut s, Msg::Edited(req, true));
+        assert!(matches!(s.modal, Some(Modal::Confirm { cancel: true, .. })));
+        update(&mut s, key(Esc));
+        assert!(matches!(
+            update(&mut s, key(F(5))).as_slice(),
+            [Effect::Resource(Kind::Images, Task::List)]
+        ));
+        let row = Row {
+            name: "web:1".into(),
+            id: "fake-id".into(),
+            ..Default::default()
+        };
+        update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![row]))));
+        assert!(render(&s, 80, 24).contains("web:1"));
+        assert!(update(&mut s, key(Char('P'))).is_empty());
+        assert!(update(&mut s, key(Esc)).is_empty());
+        assert!(update(&mut s, key(Char('d'))).is_empty());
+        assert!(
+            matches!(update(&mut s,key(Char('y'))).as_slice(),[Effect::Resource(Kind::Images,Task::Delete(id))] if id=="fake-id")
+        );
+        update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+        update(&mut s, key(Esc));
+        update(&mut s, Msg::Action(Action::Logs));
+        assert_eq!(s.logs.sources.len(), 1);
+        update(&mut s, key(F(9)));
+        for ch in "10 20".chars() {
+            update(&mut s, key(Char(ch)));
+        }
+        assert!(
+            matches!(update(&mut s,key(Enter)).as_slice(),[Effect::Log(Some(open))] if open.since==Some(10)&&open.until==Some(20)&&open.tail.is_none())
+        );
+        s.tree.select(1);
+        let req = s.request(Op::Recreate).unwrap();
+        assert_eq!(req.service.as_deref(), Some("web"));
+        assert_eq!(req.name, "demo");
+        assert!(s.request(Op::Build).is_err());
+        update(&mut s, key(F(10)));
+        for ch in "ls /tmp".chars() {
+            update(&mut s, key(Char(ch)));
+        }
+        assert!(
+            update(&mut s, key(Enter)).iter().any(
+                |fx| matches!(fx,Effect::Shell(id,_,args) if id=="web01"&&args==&["ls","/tmp"])
+            )
+        );
+    }
+}

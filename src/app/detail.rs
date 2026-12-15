@@ -40,7 +40,8 @@ impl AppState {
         use Tab::*;
         match self.tree.selected {
             Some(TreeSel::Container(_)) => &[Info, Logs, Stats, Procs],
-            Some(TreeSel::Project(_)) => &[Info, Stats, Yaml],
+            Some(TreeSel::Project(crate::docker::ProjectKey::Standalone)) => &[Info, Stats, Yaml],
+            Some(TreeSel::Project(_)) => &[Info, Stats, Yaml, Logs],
             None => &[],
         }
     }

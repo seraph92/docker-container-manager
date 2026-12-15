@@ -102,6 +102,7 @@ Phase 1에서 **제외**: FR-L09, FR-C07(Kill 제외 나머지), FR-G07, FR-G08,
 | `ansi-to-tui` | `9` | 기본 | 로그 ANSI SGR → ratatui `Text` (ratatui-core 0.1 공유 확인) |
 | `serde` | `1` | `derive` | 설정 직렬화 |
 | `serde_json` | `1` | 기본 | Docker 컨텍스트 메타데이터(`config.json`, `meta.json`) 파싱 |
+| `regex` | `1` | 기본 | 로그 검색의 re: 정규식 |
 | `toml` | `1` | 기본 | 설정 파일 |
 | `directories` | `6` | – | XDG 경로 |
 | `clap` | `4` | `derive` | CLI |

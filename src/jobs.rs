@@ -18,6 +18,9 @@ pub enum Op {
     Start,
     Stop,
     Restart,
+    Remove,
+    Build,
+    Recreate,
     Kill,
     Up,
     Down,
@@ -29,6 +32,8 @@ impl Op {
             Self::Start => "start",
             Self::Stop => "stop",
             Self::Restart => "restart",
+            Self::Remove => "rm",
+            Self::Build | Self::Recreate => "up",
             Self::Kill => "kill",
             Self::Up => "up",
             Self::Down => "down",
@@ -40,6 +45,9 @@ impl Op {
             Self::Start => Key::ActStart,
             Self::Stop => Key::ActStop,
             Self::Restart => Key::ActRestart,
+            Self::Remove => Key::DeleteResource,
+            Self::Build => Key::Build,
+            Self::Recreate => Key::Recreate,
             Self::Kill => Key::ActKill,
             Self::Up => Key::ActUp,
             Self::Down => Key::ActDown,
@@ -52,6 +60,7 @@ pub struct Request {
     pub target: TreeSel,
     pub name: String,
     pub op: Op,
+    pub service: Option<String>,
     pub project: Option<ProjectKey>,
     pub ids: Vec<String>,
     pub dir: Option<PathBuf>,
@@ -117,6 +126,9 @@ async fn compose(
 ) -> io::Result<Status> {
     let dir = req.dir.as_deref().ok_or(io::ErrorKind::NotFound)?;
     let mut cmd = crate::compose::command(&req.name, dir, &req.files, req.op, socket);
+    if let Some(service) = &req.service {
+        cmd.arg("--").arg(service);
+    }
     let cmdline = std::iter::once("docker".into())
         .chain(cmd.as_std().get_args().map(|a| a.to_string_lossy()))
         .collect::<Vec<_>>()

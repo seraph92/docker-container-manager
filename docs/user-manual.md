@@ -133,7 +133,7 @@ Press `o` in the list to cycle the sort order (saved immediately):
 ### Special States
 
 - **`Standalone`**: Holds containers without Compose project labels.
-- **Ghost Projects**: Projects whose containers have all disappeared remain dimmed during the session if their working directory is known. Only `u` (`compose up -d`) is available on ghost projects.
+- **Ghost Projects**: Projects whose containers have all disappeared remain dimmed during the session if their working directory is known. Use `u` to deploy or `B` to build and deploy.
 - **Disconnected**: On daemon disconnect, the list dims and `dcm` retries with exponential backoff (1s up to 30s).
 
 ---
@@ -232,7 +232,7 @@ Select a container and press `Enter` (or switch to the Logs tab) to stream logs.
 
 ## 9. History & Alerts
 
-- Press `H` to view session history (up to 500 entries) covering job results, connection events, and container alerts.
+- Press `H` to view persistent history (up to 500 entries) covering job results, connection events, and container alerts.
 - Alerts are triggered (with a toast and `⚠` badge increment) for:
   - Unexpected container exit (`die` — exits caused by your own `Stop`/`Restart`/`Kill`/`Down` actions are suppressed)
   - Container OOM events
@@ -290,3 +290,30 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
 - **Disabled project actions**: Verify `docker compose version` works and check the Info tab to ensure the Compose YAML paths exist on the host.
 - **Debug logs**: Stored at `$XDG_STATE_HOME/dcm/dcm.log` (default `~/.local/state/dcm/dcm.log`). The active config and log paths are shown at the bottom of the Help modal (`?`).
 - **Terminal recovery**: `Ctrl+C` restores the terminal on exit. For testing, `DCM_DEBUG_PANIC=1 dcm` triggers an intentional panic 2 seconds after startup to verify terminal cleanup.
+
+## Phase 2 controls
+
+Add trusted, existing stack directories to your config under `[general]`. Scanning is disabled by default.
+
+```toml
+[general]
+stack_roots = ["~/stacks", "/srv/compose"]
+```
+
+Each immediate child directory is checked for the first of `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml`. Use unique directory names that match your project names. Docker labels take precedence for existing containers. Down stacks use the directory name.
+
+| Keys | Action |
+|---|---|
+| F3 | Edit the first Compose file using a single executable in `$EDITOR`, falling back to nano or vi. After a successful exit, all files must pass `config --quiet` before deployment confirmation. |
+| F4 / F8 | Create an nginx / Redis stack. Tab switches roots. Enter a new directory name. Cancelling deployment keeps the files. |
+| B / R / X | Build and deploy a project / recreate all replicas of the selected Compose service / remove a container without force. |
+| F5 / F6 / F7 | Images / volumes / networks. Use arrows to select, r to refresh, d to delete, P to prune across the host and Esc to return. Confirm changes with y. |
+| F9 | Enter two Unix timestamps in seconds on the Logs tab. Zero leaves a bound open. Use `0 0` to reset. |
+| F10 | Run a command such as `ls -la /tmp` in a running container. Whitespace separates arguments. Quotes and pipes have no shell semantics. |
+| F11 / F12 | Bring a scanned stack down with D first. Enter the project name and confirm with y. F11 creates `.dcm-ignore` to hide it until you remove the marker. F12 deletes only the displayed Compose file. |
+
+- Project tab 4 merges logs in arrival order with container names. Use `/` and a query such as `re:error[0-9]+` for regex search. Project exports use the current buffer.
+- In Images, `u` compares the first tag's registry digest, `p` pulls by name and tag, and `/` searches Docker Hub. Press Enter for tags and again to choose one. Tag lookup requires curl and shows up to 100 tags.
+- In Networks, use `n` to create a bridge and `+` or `-` to connect or disconnect a container.
+- Usage includes stopped containers. P uses Docker's default scope for dangling images, unused anonymous volumes or unused networks. Pruning volumes deletes data.
+- Right-click a tree row for actions. H shows the last 500 history entries saved in `history.jsonl` beside your config.

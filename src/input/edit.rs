@@ -13,6 +13,9 @@ impl Edit {
             text,
         }
     }
+    pub fn split(&self) -> (&str, &str) {
+        self.text.split_at(self.cursor)
+    }
     pub fn width(&self) -> usize {
         self.text[..self.cursor].width()
     }
@@ -50,6 +53,7 @@ fn unicode() {
     e.key(Left);
     e.key(Char('a'));
     assert_eq!(e.width(), 3);
+    assert_eq!(e.split(), ("한a", "글"));
     e.key(Backspace);
     e.key(Backspace);
     assert_eq!(e.text, "글");

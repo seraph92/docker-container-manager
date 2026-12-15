@@ -1,4 +1,5 @@
 pub mod logs;
+pub mod resources;
 pub use logs::{LogChunk, LogRequest, LogStream};
 pub mod client;
 mod convert;

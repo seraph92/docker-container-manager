@@ -4,7 +4,7 @@ expression: "render(&s, w, h)"
 ---
 " dcm  Docker 29.10.2 │ Projects 1 │ Running 1/2 │ CPU - (8 cores) │ MEM - / 8.0GiB                                      "
 "┌▶ Projects ───────────────────────────────────────────────┐┌ Detail ──────────────────────────────────────────────────┐"
-"│NAME                      STATE          CPU    MEM       ││[Info]  Stats   YAML                                      │"
+"│NAME                      STATE          CPU    MEM       ││[Info]  Stats   YAML   Logs                               │"
 "│▾ demo                    1/1                  -         -││Directory         /demo                                   │"
 "│  ● demo-web [web] ✓      Up 1 hour            -         -││── Compose files ──                                       │"
 "│▾ Standalone              0/1                  -         -││Compose actions unavailable: docker CLI not found in PATH │"

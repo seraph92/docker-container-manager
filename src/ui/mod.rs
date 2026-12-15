@@ -7,6 +7,7 @@ mod logs;
 mod modal;
 mod settings;
 mod summary;
+mod tools;
 pub use settings::help_lines;
 pub fn panels(body: Rect) -> [Rect; 2] {
     if body.width < 120 {
@@ -64,6 +65,9 @@ fn render(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
             area,
         );
         return;
+    }
+    if s.tools.kind.is_some() {
+        return tools::draw(f, s, hits);
     }
     let [bar, body, status, footer] =
         Layout::vertical([Length(1), Min(0), Length(1), Length(1)]).areas(area);
@@ -126,7 +130,9 @@ fn render(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
     };
     f.render_widget(Paragraph::new(text).scroll((0, scroll)).yellow(), status);
     footer::draw(f, s, hits, footer);
-    if let Some(m) = &s.modal {
+    if s.tools.open() {
+        tools::draw(f, s, hits)
+    } else if let Some(m) = &s.modal {
         modal::draw(f, s, hits, m)
     }
 }

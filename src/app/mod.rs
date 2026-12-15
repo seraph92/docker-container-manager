@@ -1,5 +1,6 @@
 pub mod detail;
 mod mouse;
+pub mod tools;
 use crate::input::mouse::{Gesture, Mouse};
 pub mod logbuf;
 pub mod operations;
@@ -39,6 +40,10 @@ pub enum Msg {
     Action(Action),
     Mouse(Gesture),
     Quit,
+    Resources(Response<resources::ResultData>),
+    Created(io::Result<Request>),
+    Edited(Request, bool),
+    Unregistered(io::Result<()>),
     ShellEnded(String, io::Result<i32>),
     Tick,
     Inventory(Vec<ContainerInfo>, Vec<ProjectInfo>),
@@ -55,7 +60,11 @@ pub enum Msg {
 }
 pub enum Effect {
     Exit,
-    Shell(String, String),
+    Resource(resources::Kind, resources::Task),
+    Editor(Request),
+    Unregister(ProjectInfo, bool),
+    Create(PathBuf, String, bool),
+    Shell(String, String, Vec<String>),
     Save,
     Capture(bool),
     Resync(u64),
@@ -70,6 +79,7 @@ pub enum Effect {
 }
 #[derive(Default)]
 pub struct AppState {
+    pub tools: tools::Panel,
     pub config: Config,
     pub settings: settings::Settings,
     pub no_color: bool,
@@ -174,7 +184,7 @@ impl AppState {
                 } else if let Some(tree::TreeSel::Container(id)) = &self.tree.selected {
                     let item = &self.tree.items[id];
                     if item.state == ContainerState::Running {
-                        return vec![Effect::Shell(id.clone(), item.name.clone())];
+                        return vec![Effect::Shell(id.clone(), item.name.clone(), vec![])];
                     }
                     Key::ToastNotRunning
                 } else {
@@ -226,6 +236,29 @@ pub fn update(s: &mut AppState, msg: Msg) -> Vec<Effect> {
 }
 fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
     match msg {
+        Msg::Edited(req, valid) => {
+            if valid {
+                s.modal = Some(Modal::Confirm {
+                    request: Some(req),
+                    cancel: true,
+                });
+            } else {
+                s.notify(tr(s.config.general.language, Key::EditFailed).into(), 6)
+            }
+        }
+        Msg::Unregistered(result) => {
+            let text = match result {
+                Ok(()) => tr(s.config.general.language, Key::ResourceDone).into(),
+                Err(e) => e.to_string(),
+            };
+            s.ops.history(s.now, text.clone());
+            s.notify(text, 5);
+        }
+        Msg::Resources(result) => return s.resource_result(result),
+        Msg::Created(result) => match result {
+            Ok(req) => return vec![Effect::Editor(req)],
+            Err(e) => s.notify(e.to_string(), 5),
+        },
         Msg::Detail(data) => {
             use crate::docker::detail::Data;
             if matches!(
@@ -332,6 +365,7 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             }
             s.ops.frame += 1
         }
+        Msg::Mouse(g) if s.tools.open() => return s.tool_mouse(g),
         Msg::Mouse(g) => return s.mouse(g),
         Msg::Action(a) => {
             s.dirty = true;
@@ -351,6 +385,9 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             }
             if s.modal.is_some() {
                 return s.modal_key(k.code);
+            }
+            if s.tools.open() || matches!(k.code, KeyCode::F(3..=12)) {
+                return s.tool_key(k.code);
             }
             if s.detail.focus && s.detail.tab == Tab::Info && k.code == KeyCode::Char('L') {
                 s.detail.labels = !s.detail.labels;
@@ -485,8 +522,9 @@ pub async fn run(
     let worker = {
         let api = api.clone();
         let notify = tx.clone();
+        let roots = state.config.general.stack_roots.clone();
         crate::worker::service("inventory", tx.clone(), commands, move |rx| {
-            inventory::run(api.clone(), period, rx, notify.clone())
+            inventory::with_roots(api.clone(), period, rx, notify.clone(), roots.clone())
         })
     };
     let cli_tx = tx.clone();
@@ -498,6 +536,21 @@ pub async fn run(
     let mut log_task: Option<tokio::task::JoinHandle<()>> = None;
     let mut jobs = std::collections::HashMap::new();
     let mut spin = time::interval(Duration::from_millis(100));
+    let history_path = file
+        .path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("history.jsonl");
+    let history_ok = match crate::history::load(&history_path).await {
+        Ok(entries) => {
+            state.ops.history = entries;
+            true
+        }
+        Err(_) => {
+            tracing::warn!("history read failed");
+            false
+        }
+    };
     state.now = Local::now();
     state.ops.history(
         state.now,
@@ -513,6 +566,14 @@ pub async fn run(
     let panic_timer = time::sleep(Duration::from_secs(2));
     tokio::pin!(panic_timer);
     'main: loop {
+        if history_ok
+            && std::mem::take(&mut state.ops.history_dirty)
+            && crate::history::save(&history_path, &state.ops.history)
+                .await
+                .is_err()
+        {
+            tracing::warn!("history write failed")
+        }
         let msg = tokio::select! {
             _ = term.recv() => Msg::Quit,
             _ = hup.recv() => Msg::Quit,
@@ -561,7 +622,41 @@ pub async fn run(
         for effect in update(&mut state, msg) {
             match effect {
                 Effect::Exit => break 'main,
-                Effect::Shell(id, name) => {
+                Effect::Unregister(project, delete) => {
+                    let roots = state.config.general.stack_roots.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        crate::stacks::unregister(&roots, &project, delete)
+                    })
+                    .await
+                    .map_err(io::Error::other)?;
+                    update(&mut state, Msg::Unregistered(result));
+                    let _ = refresh.send(inventory::InventoryCmd::Refresh);
+                }
+                Effect::Resource(kind, task) => {
+                    let sender = tx.clone();
+                    let client = api.clone();
+                    tokio::spawn(async move {
+                        let result = client.resources(kind, task).await;
+                        let _ = sender.send(Msg::Resources(result)).await;
+                    });
+                }
+                Effect::Create(root, name, web) => {
+                    let sender = tx.clone();
+                    tokio::spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::stacks::create(&root, &name, web)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(io::Error::other(e)));
+                        let _ = sender.send(Msg::Created(result)).await;
+                    });
+                }
+                Effect::Editor(_) | Effect::Shell(..) => {
+                    let (id, name, edit, args) = match effect {
+                        Effect::Editor(req) => (String::new(), req.name.clone(), Some(req), vec![]),
+                        Effect::Shell(id, name, args) => (id, name, None, args),
+                        _ => continue,
+                    };
                     if let Err(e) = input.pause() {
                         let _ = input.resume();
                         update(&mut state, Msg::ShellEnded(name, Err(e)));
@@ -570,7 +665,10 @@ pub async fn run(
                     drop(guard.take());
                     while events.try_recv().is_ok() {}
                     let result = tokio::select! {
-                    result=crate::shell::run(&id,&name,&state.config,file.socket.as_deref())=>result,
+                    result=async{
+                    if let Some(req)=&edit{crate::stacks::edit(req,file.socket.as_deref()).await}
+                    else{crate::shell::run(&id,&name,&state.config,file.socket.as_deref(),&args).await}
+                    }=>result,
                     _=term.recv()=>break 'main,
                     _=hup.recv()=>break 'main
                     };
@@ -579,7 +677,11 @@ pub async fn run(
                     terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
                     input.resume()?;
                     state.now = Local::now();
-                    update(&mut state, Msg::ShellEnded(name, result));
+                    if let Some(req) = edit {
+                        update(&mut state, Msg::Edited(req, matches!(result, Ok(0))));
+                    } else {
+                        update(&mut state, Msg::ShellEnded(name, result));
+                    }
                     let _ = refresh.send(inventory::InventoryCmd::Refresh);
                 }
 

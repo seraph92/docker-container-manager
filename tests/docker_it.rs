@@ -72,6 +72,7 @@ async fn logs_follow() {
             timestamps: true,
             tail: Some(1),
             since_unix: None,
+            until_unix: None,
         },
     );
     let start = Instant::now();
@@ -92,4 +93,50 @@ async fn logs_follow() {
         }
     }
     assert_eq!(seen, [true, true]);
+}
+#[tokio::test]
+#[ignore = "requires dcm-test stack"]
+async fn resources_and_project_logs() {
+    use resources::*;
+    let (client, _) = connect(None, Lang::En).await.unwrap();
+    for kind in [Kind::Images, Kind::Volumes, Kind::Networks] {
+        let ResultData::Rows(rows) = client.resources(kind, Task::List).await.unwrap() else {
+            panic!()
+        };
+        if kind != Kind::Volumes {
+            assert!(
+                rows.iter()
+                    .any(|r| r.users.iter().any(|n| n.contains("dcm-test-logger")))
+            )
+        }
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(10);
+    let open = logs::Open {
+        session: 1,
+        id: "@dcm-test".into(),
+        tail: None,
+        since: Some(chrono::Utc::now().timestamp() - 5),
+        until: Some(chrono::Utc::now().timestamp() as i32),
+        sources: ["logger", "ansi"]
+            .map(|n| (format!("dcm-test-{n}-1"), n.into()))
+            .to_vec(),
+    };
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        logs::follow(client, open, tx),
+    )
+    .await
+    .unwrap();
+    let mut output = String::new();
+    while let Some(msg) = rx.recv().await {
+        if let dcm::app::Msg::Log(logs::LogMsg::Lines(_, lines)) = msg {
+            for line in lines {
+                output.push_str(&line.plain)
+            }
+        }
+    }
+    assert!(
+        output.contains("[logger] out") && output.contains("[ansi] red"),
+        "{output}"
+    );
 }

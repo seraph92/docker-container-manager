@@ -42,6 +42,8 @@ fn prompt(s: &AppState, req: Option<&Request>) -> (String, String) {
     };
     let label = tr(l, req.op.key());
     let key = match (&req.target, req.op) {
+        (_, Op::Recreate) => Key::ConfirmRecreate,
+        (_, Op::Remove) => Key::ConfirmRemove,
         (_, Op::Kill) => Key::ConfirmKillContainer,
         (_, Op::Up) => Key::ConfirmUp,
         (_, Op::Down) => Key::ConfirmDown,
@@ -51,6 +53,9 @@ fn prompt(s: &AppState, req: Option<&Request>) -> (String, String) {
         _ => Key::ConfirmStopContainer,
     };
     let mut text = trf(l, key, &[("op", label), ("name", &req.name)]);
+    if let Some(service) = &req.service {
+        text.push_str(&format!(" [{service}]"));
+    }
     if matches!(req.target, TreeSel::Project(_)) {
         let mut names = req
             .ids
@@ -122,7 +127,11 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
                     if form.full { " " } else { "●" },
                     buffer,
                     if form.full { "●" } else { " " },
-                    tr(l, Key::SaveFull)
+                    if form.id.starts_with('@') {
+                        "—"
+                    } else {
+                        tr(l, Key::SaveFull)
+                    }
                 ),
                 format!("{}  {}", tr(l, Key::SavePath), form.path.text),
                 format!(
