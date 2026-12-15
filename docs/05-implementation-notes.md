@@ -164,3 +164,20 @@
 - Linux 기본 소켓 접근 거부 시 대화형 터미널에서만 시작 전에 재시도를 제안한다. 동의하면 sudo -g docker로 한 번 재실행한다. 사용자 계정과 영구 그룹 설정은 유지하고 인증을 sudo에 위임한다. 사용자 지정 소켓과 macOS에는 적용하지 않는다.
 - 볼륨 탭 n은 이름 형식과 중복을 검사하고 확인 후 Engine API로 local 볼륨을 생성한 뒤 선택한다.
 - 검증: fmt, Clippy, 단위·화면 테스트 61건과 릴리스 빌드 통과. 실제 Docker에서 임시 볼륨 생성·목록·중복·삭제 테스트 통과. 가상 터미널에서 로컬 빌드 안내, alpine:3 다이제스트 비교, 볼륨 생성 취소를 확인했다. 공개 이미지에 대한 Buildx 조회도 확인했다. sudo 분기와 레지스트리 거부 후 로그인 확인창은 자동 테스트로 검증했다. 현 계정은 Docker 그룹 권한이 있어 암호 입력과 비공개 레지스트리 로그인은 실행하지 않았다.
+
+
+## 2026-12-15 M10–M18 (Phase 3 & 코드 검토 반영)
+- 설계 위치: `docs/06-review-and-phase3.md` §1–§6
+- 변경 및 선택 사항:
+  - **M10**: `src/app/effects.rs` 분리(`run()` 105줄), `Unregister`를 `tokio::spawn`+`spawn_blocking` 비차단 처리, `history::Writer` 500ms 디바운스 비동기 저장, CI에 `integration` 및 `audit` 잡 추가, `.cargo/audit.toml`에 `RUSTSEC-2026-0543` 예외 등록.
+  - **M11**: `Runtime::suspend`에서 `rx`를 `VecDeque<Msg>`(`SUSPEND_QUEUE = 4096`)로 소비해 긴 Compose 작업 중 파이프 교착 방지.
+  - **M12**: `stacks::editor_candidates`(`VISUAL` → `EDITOR` → `nano` → `vi`, ASCII 공백 분리), `src/diff.rs` LCS diff + 비밀값 마스킹, `Modal::EditError` 및 `Modal::Deploy`. `DeployTitle` 한국어 문구는 받침과 무관하게 쓸 수 있는 `"{name} 배포할까요? {file} 변경 내용"`을 선택.
+  - **M13**: Docker Hub 전용 `hub_repo` 정규식 검증 및 `curl` 부재 안내, CPU/MEM 정렬 5초/2초 안정화(`resort_due`), 설정 내 `Modal::Roots` 런타임 스택 루트 관리, 기본 `history.jsonl` XDG state 경로 이전 및 마이그레이션, 0.2.0 버전 및 `CHANGELOG.md` 정리.
+  - **M14**: 구조화 이력 `Entry::V2` / `Legacy` 및 `Key::name`/`from_name` 생성, 이력 창 `f` 필터. 신규 이력 전용 키: `HistAll`, `HistAlerts`, `HistJobs`, `HistConnection`, `HistOther`, `HistFilterKey`, `HistShellExit`, `HistShellFail`, `HistJobDone`, `HistJobCancelled`, `HistJobFail`, `HistResourceDone`, `HistResourceFail`, `HistError`.
+  - **M15**: `[alerts]` 설정 및 재시작 루프 감지(`↻N` 배지), `StatsStore` 초당 네트워크/디스크 I/O 처리량, 폭 160 이상 `IMAGE` 열 추가.
+  - **M16**: `alerts.command` argv 직접 실행 훅(동시 최대 4개 Semaphore, 10초 타임아웃, 실패 토스트 60초 제한, 설정 창 읽기 전용 표시).
+  - **M17**: Compose 서비스 단위 Up(`U`)·Pull(`P`) 및 `service_request` 일반화, `m` 메뉴 및 도움말 반영.
+  - **M18**: `cargo tree -e features -p bollard` 확인 결과 `bollard 0.22` 기본 기능에 `ring`/`aws-lc-sys`/`openssl-sys` 등 네이티브 TLS 의존성이 없음을 확인해 `Cargo.toml` 기능 변경 불필요. `release.yml`에 `x86_64-unknown-linux-musl`·`aarch64-unknown-linux-musl`(`cargo-zigbuild`) 추가, `install.sh --download [TAG]`(SHA-256 검증) 구현, 0.3.0 및 `CHANGELOG.md` 정리.
+- **FR-N07 원격 Docker(`ssh://`) 조사 결과**:
+  - `bollard 0.22`는 자체 SSH 전송 커넥터를 기본 제공하지 않으며(`http`, `pipe`, `ssl` 중심), `ssh://` 기본 지원을 하려면 `ssh <host> docker system dial-stdio` 자식 프로세스의 stdin/stdout을 `hyper`/`tower` 커스텀 커넥터로 감싸 연결해야 함.
+  - Compose 작업은 `DOCKER_HOST=ssh://<host>`로 원격 데몬에 요청할 수 있으나, Compose 파일 자체는 로컬 파일시스템 기준이므로 원격 서버의 YAML 편집·스캔과는 괴리가 남음. 이에 따라 현 단계에서는 SSH 접속 실행(권장)과 SSH 소켓 포워딩 대안을 사용자 매뉴얼에 안내함.

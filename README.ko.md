@@ -42,6 +42,7 @@ dcm --lang ko
 설치 스크립트는 릴리스 빌드 후 `~/.local/bin/dcm`에 설치합니다.
 
 - 설치 경로 변경: `./install.sh --prefix /원하는/경로` (`<prefix>/bin/dcm`에 설치)
+- 릴리스 바이너리 내려받아 설치(SHA-256 검증 포함): `./install.sh --download` (또는 `./install.sh --download v0.3.0`)
 - 이미 빌드된 바이너리만 설치: `./install.sh --no-build`
 - Cargo로 직접 설치: `cargo install --path .`
 - `~/.local/bin`이 `PATH`에 없다면 셸 시작 파일에 `export PATH="$HOME/.local/bin:$PATH"`를 추가한 뒤 새 셸을 여세요.

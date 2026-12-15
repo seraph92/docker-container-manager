@@ -299,6 +299,45 @@ dcm [옵션]
 - **디버그 로그 확인**: 기본 경로는 `$XDG_STATE_HOME/dcm/dcm.log` (보통 `~/.local/state/dcm/dcm.log`)입니다. `?` 도움말 맨 아래에서 현재 실행 중인 프로세스의 실제 설정 파일과 로그 파일 경로를 확인할 수 있습니다.
 - **종료 및 터미널 복구**: 예기치 않게 화면이 깨지면 `Ctrl+C`로 종료할 때 터미널 상태가 자동 복구됩니다. 테스트용으로 `DCM_DEBUG_PANIC=1 dcm`을 실행하면 2초 뒤 의도적으로 패닉을 발생시켜 복구 동작을 검증할 수 있습니다.
 
+---
+
+## 13. 편집기·알림 훅·서비스 단위 제어·원격 서버의 Docker 보기
+
+### 편집기 (`VISUAL` / `EDITOR`)
+- Compose 파일 편집(`m` → `e` 또는 `F3`) 시 `VISUAL` → `EDITOR` → `nano` → `vi` 순으로 편집기를 찾습니다.
+- `VISUAL`과 `EDITOR` 값은 셸을 거치지 않고 ASCII 공백으로만 나눕니다(`code --wait` → `["code", "--wait"]`). 따옴표는 해석하지 않습니다.
+- 편집 후 `docker compose config --quiet`로 검증하며, 오류가 있으면 오류 창(`e`로 다시 편집), 정상이면 비밀값이 마스킹된 diff 배포 확인 창이 열립니다.
+
+### Compose 서비스 단위 Up / Pull
+- Compose 프로젝트 소속의 일반 컨테이너(one-off 제외)를 선택하고 `U`(`compose up -d -- <service>`) 또는 `P`(`compose pull -- <service>`)를 누르면 해당 서비스만 처리합니다(`m` 메뉴에서도 사용 가능).
+
+### 알림 명령 훅 (`[alerts]`)
+- `alerts.command`는 **`dcm`이 실행 중일 때만** 동작합니다. 셸·편집기 등으로 화면이 일시 중단된 동안 발생한 알림은 복귀 후 순서대로 실행됩니다.
+- 셸 없이 `argv` 배열로 직접 실행되며, 동시 최대 4개·제한 시간 10초가 적용됩니다.
+- 전달되는 환경변수: `DCM_EVENT`(`oom`, `died`, `unhealthy`, `recovered`, `restart_loop`), `DCM_CONTAINER`, `DCM_CONTAINER_ID`, `DCM_PROJECT`, `DCM_EXIT_CODE`, `DCM_COUNT`, `DCM_MESSAGE`.
+- `config.toml` 예시:
+  ```toml
+  [alerts]
+  restart_loop_count = 3
+  restart_loop_window_secs = 300
+  command = ["notify-send", "dcm"]
+  ```
+  표준 입력(`stdin`)은 `/dev/null`이므로 `curl -d @-` 형태는 동작하지 않습니다. 웹훅 등에 셸 확장이 필요하면 사용자 책임 아래 `sh -c`를 직접 지정하세요:
+  ```toml
+  command = ["sh", "-c", "curl -fsS -d \"$DCM_MESSAGE\" https://ntfy.example/dcm"]
+  ```
+
+### 원격 서버의 Docker 보기
+1. **권장 방법**: 원격 서버에 SSH로 접속한 뒤 서버에서 직접 `dcm`을 실행하세요(기본 설계).
+2. **대안 (SSH 소켓 포워딩)**:
+   ```sh
+   ssh -nNT -L /tmp/dcm-remote.sock:/var/run/docker.sock user@host
+   dcm --socket /tmp/dcm-remote.sock
+   ```
+   - **동작하는 기능**: 컨테이너 시작/중지/재시작/강제종료, 로그, 통계, Inspect, 프로세스, 대화형 셸.
+   - **동작하지 않는 기능**: Compose 프로젝트 작업, YAML 보기/편집, 스택 루트 스캔(Compose 파일 경로가 원격 서버 기준이므로 로컬에서 찾을 수 없어 `files_ok = false`로 차단됩니다).
+   - 포워딩한 소켓 파일 권한은 로컬 사용자 본인에게만 열어 두세요(`chmod 600` 또는 `0700` 디렉터리 사용).
+
 ## Phase 2 사용법
 
 ### 브라우저 SSH와 macOS

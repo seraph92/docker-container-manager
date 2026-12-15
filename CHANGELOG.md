@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15
+
+### Added
+- Structured V2 history entries (`history.jsonl`) with live re-translation on language switch and category filtering (`f`) in the History modal (FR-N05).
+- Restart loop detection with configurable threshold/window (`[alerts]`), `↻N` list badge, and loop-suppressed die alerts (FR-N01).
+- Per-second network and disk I/O throughput rates on the Stats tab for containers and projects (FR-N02).
+- `IMAGE` column in the container list at terminal width ≥ 160 (FR-N03).
+- Alert command hook (`alerts.command`) executing user-configured argv without a shell, with `DCM_*` env vars, 4-way concurrency limit, and 10s timeout (FR-N04).
+- Compose service-level Up (`U`) and Pull (`P`) actions, also available in the `m` menu (FR-N06).
+- Remote Docker SSH socket forwarding guide in the user manual (FR-N07).
+
+### Distribution
+- Added static Linux musl release binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) via `cargo-zigbuild` (OP-05).
+- Added `install.sh --download [TAG]` with SHA256SUMS verification (OP-06).
+
 ## 0.2.0 — 2026-12-15
 
 ### Added

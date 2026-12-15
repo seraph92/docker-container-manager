@@ -291,6 +291,45 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
 - **Debug logs**: Stored at `$XDG_STATE_HOME/dcm/dcm.log` (default `~/.local/state/dcm/dcm.log`). The active config and log paths are shown at the bottom of the Help modal (`?`).
 - **Terminal recovery**: `Ctrl+C` restores the terminal on exit. For testing, `DCM_DEBUG_PANIC=1 dcm` triggers an intentional panic 2 seconds after startup to verify terminal cleanup.
 
+---
+
+## 13. Phase 3 Features (Editor, Alerts Hook, Service Up/Pull, Remote Docker)
+
+### Editor (`VISUAL` / `EDITOR`)
+- When editing a Compose file (`m` → `e` or `F3`), `dcm` checks `VISUAL`, `EDITOR`, `nano`, then `vi` in order.
+- `VISUAL` and `EDITOR` values are split on ASCII whitespace only (`code --wait` → `["code", "--wait"]`); shell quotes are not parsed.
+- After saving, `dcm` runs `docker compose config --quiet` and shows either the validation error modal (`e` to edit again) or a secret-masked diff modal before deploying.
+
+### Service-Level Up & Pull
+- Select a regular (non-oneoff) container belonging to a Compose project and press `U` (`compose up -d -- <service>`) or `P` (`compose pull -- <service>`). Both are also available in the `m` menu.
+
+### Alert Command Hook (`[alerts]`)
+- `alerts.command` runs only while `dcm` is running (alerts occurring while suspended in a shell/editor are queued and dispatched on resume).
+- Up to 4 hooks run concurrently with a 10-second timeout; commands run directly via `argv` without a shell.
+- Environment variables passed: `DCM_EVENT` (`oom`, `died`, `unhealthy`, `recovered`, `restart_loop`), `DCM_CONTAINER`, `DCM_CONTAINER_ID`, `DCM_PROJECT`, `DCM_EXIT_CODE`, `DCM_COUNT`, `DCM_MESSAGE`.
+- Examples in `config.toml`:
+  ```toml
+  [alerts]
+  restart_loop_count = 3
+  restart_loop_window_secs = 300
+  command = ["notify-send", "dcm"]
+  ```
+  Because stdin is `/dev/null`, piping to `curl -d @-` will not work. If you need shell expansion (at your own responsibility), invoke `sh` explicitly:
+  ```toml
+  command = ["sh", "-c", "curl -fsS -d \"$DCM_MESSAGE\" https://ntfy.example/dcm"]
+  ```
+
+### Viewing Remote Docker Over SSH
+1. **Recommended**: SSH into the remote host and run `dcm` there directly.
+2. **Alternative (SSH socket forwarding)**:
+   ```sh
+   ssh -nNT -L /tmp/dcm-remote.sock:/var/run/docker.sock user@host
+   dcm --socket /tmp/dcm-remote.sock
+   ```
+   - **Works**: Container start/stop/restart/kill, logs, stats, inspect, processes, interactive shell.
+   - **Does not work**: Compose project actions, YAML view/edit, and stack root scanning (Compose file paths live on the remote host, so `files_ok = false` blocks project actions locally).
+   - Keep the forwarded socket file readable/writable only by your local user (`chmod 600` or place it inside a `0700` directory).
+
 ## Phase 2 controls
 
 ### Browser SSH and macOS

@@ -42,6 +42,7 @@ dcm
 `install.sh` builds a release binary and installs it to `~/.local/bin/dcm`.
 
 - Custom prefix: `./install.sh --prefix /custom/path` (installs to `<prefix>/bin/dcm`)
+- Download prebuilt release binary (with SHA-256 verification): `./install.sh --download` (or `./install.sh --download v0.3.0`)
 - Skip Cargo build: `./install.sh --no-build`
 - Install via Cargo: `cargo install --path .`
 - If `~/.local/bin` is not in your `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and reload it.
