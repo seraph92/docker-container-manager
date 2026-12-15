@@ -30,6 +30,11 @@ pub enum Modal {
         reveal: bool,
         scroll: usize,
     },
+    Roots {
+        index: usize,
+        add: Option<crate::input::edit::Edit>,
+        confirm_remove: bool,
+    },
 }
 #[derive(Default)]
 pub struct Operations {
@@ -387,7 +392,20 @@ impl AppState {
         let Some(mut modal) = self.modal.take() else {
             return vec![];
         };
-        if code == Esc || (code == Char('q') && !matches!(modal, Modal::Save(_))) {
+        if code == Esc
+            && !matches!(
+                modal,
+                Modal::Roots { add: Some(_), .. }
+                    | Modal::Roots {
+                        confirm_remove: true,
+                        ..
+                    }
+            )
+        {
+            return vec![];
+        }
+        if code == Char('q') && !matches!(modal, Modal::Save(_) | Modal::Roots { add: Some(_), .. })
+        {
             return vec![];
         }
         match &mut modal {
@@ -396,7 +414,7 @@ impl AppState {
                 Tab | Left | Right => *cancel = !*cancel,
                 Char('n') => return vec![],
                 Enter if *cancel => return vec![],
-                Enter | Char('y') => return self.change(13, 1),
+                Enter | Char('y') => return self.change(14, 1),
                 _ => {}
             },
             Modal::Help(offset) => match code {
@@ -490,6 +508,56 @@ impl AppState {
                 PageUp => *scroll = scroll.saturating_sub(10),
                 _ => {}
             },
+            Modal::Roots {
+                index,
+                add,
+                confirm_remove,
+            } => {
+                if let Some(edit) = add {
+                    match code {
+                        Esc => *add = None,
+                        Enter => {
+                            let text = edit.text.trim().to_owned();
+                            if !text.is_empty() {
+                                self.modal = Some(modal);
+                                return vec![Effect::CheckRoot(text)];
+                            }
+                            *add = None;
+                        }
+                        other => edit.key(other),
+                    }
+                } else if *confirm_remove {
+                    match code {
+                        Char('y') | Enter => {
+                            if *index < self.config.general.stack_roots.len() {
+                                self.config.general.stack_roots.remove(*index);
+                                *index = (*index)
+                                    .min(self.config.general.stack_roots.len().saturating_sub(1));
+                                *confirm_remove = false;
+                                let roots = self.config.general.stack_roots.clone();
+                                self.modal = Some(modal);
+                                return vec![Effect::Save, Effect::Roots(roots)];
+                            }
+                            *confirm_remove = false;
+                        }
+                        Char('n') | Esc => *confirm_remove = false,
+                        _ => {}
+                    }
+                } else {
+                    match code {
+                        Char('a') => *add = Some(crate::input::edit::Edit::default()),
+                        Char('x') if *index < self.config.general.stack_roots.len() => {
+                            *confirm_remove = true;
+                        }
+                        Char('j') | Down => {
+                            *index = (*index + 1)
+                                .min(self.config.general.stack_roots.len().saturating_sub(1));
+                        }
+                        Char('k') | Up => *index = index.saturating_sub(1),
+                        _ => {}
+                    }
+                }
+            }
         }
         self.modal = Some(modal);
         vec![]

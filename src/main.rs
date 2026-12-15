@@ -28,14 +28,28 @@ async fn main() -> anyhow::Result<()> {
             }
         };
     terminal::install_panic_hook();
+    let state_dir = dirs.state_dir().unwrap_or(dirs.data_local_dir());
+    let (history_path, legacy_history_path) = if cli.config.is_some() {
+        (
+            path.parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("history.jsonl"),
+            None,
+        )
+    } else {
+        (
+            state_dir.join("dcm/history.jsonl"),
+            Some(dirs.config_dir().join("dcm/history.jsonl")),
+        )
+    };
     let file = app::SettingsFile {
         path,
         socket: cli.socket.or(resolved_socket),
-        log_path: cli.log_file.unwrap_or_else(|| {
-            dirs.state_dir()
-                .unwrap_or(dirs.data_local_dir())
-                .join("dcm/dcm.log")
-        }),
+        log_path: cli
+            .log_file
+            .unwrap_or_else(|| state_dir.join("dcm/dcm.log")),
+        history_path,
+        legacy_history_path,
         original,
         backup: matches!(warning, Some(dcm::config::Warning::Invalid(_))),
     };

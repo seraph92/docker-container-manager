@@ -29,6 +29,44 @@ pub enum Task {
     Search(String),
     Tags(String),
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagError {
+    HubOnly,
+    Invalid,
+}
+
+pub fn hub_repo(name: &str) -> Result<String, TagError> {
+    let trimmed = name
+        .strip_prefix("docker.io/")
+        .or_else(|| name.strip_prefix("index.docker.io/"))
+        .unwrap_or(name);
+    if super::registry::registry(trimmed) != Some("docker.io") {
+        return Err(TagError::HubOnly);
+    }
+    let without_digest = trimmed.split_once('@').map_or(trimmed, |(left, _)| left);
+    let without_tag = without_digest
+        .split_once(':')
+        .map_or(without_digest, |(left, _)| left);
+    let full = if without_tag.contains('/') {
+        without_tag.to_owned()
+    } else {
+        format!("library/{without_tag}")
+    };
+    let parts: Vec<&str> = full.split('/').collect();
+    if parts.len() != 2 {
+        return Err(TagError::Invalid);
+    }
+    static SEGMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = SEGMENT.get_or_init(|| {
+        regex::Regex::new(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$").expect("constant regex is valid")
+    });
+    if parts.iter().all(|part| re.is_match(part)) {
+        Ok(full)
+    } else {
+        Err(TagError::Invalid)
+    }
+}
+
 pub enum ResultData {
     Rows(Vec<Row>),
     Updated(bool),
@@ -38,6 +76,8 @@ pub enum ResultData {
     NoDigest,
     InvalidVolume,
     ExistingVolume,
+    TagError(TagError),
+    CurlMissing,
     Done,
 }
 
@@ -252,19 +292,24 @@ impl BollardDocker {
                 ));
             }
             Task::Tags(name) => {
-                let repo = if name.contains('/') {
-                    name.clone()
-                } else {
-                    format!("library/{name}")
+                let repo = match hub_repo(&name) {
+                    Ok(r) => r,
+                    Err(e) => return Ok(ResultData::TagError(e)),
                 };
                 let url =
                     format!("https://hub.docker.com/v2/repositories/{repo}/tags?page_size=100");
-                let output = tokio::process::Command::new("curl")
+                let output = match tokio::process::Command::new("curl")
                     .args(["-q", "-gfsS", "--max-time", "15", &url])
                     .kill_on_drop(true)
                     .output()
                     .await
-                    .map_err(|e| DockerError::Other(e.to_string()))?;
+                {
+                    Ok(out) => out,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        return Ok(ResultData::CurlMissing);
+                    }
+                    Err(e) => return Err(DockerError::Other(e.to_string())),
+                };
                 if !output.status.success() {
                     return Err(DockerError::Other(
                         String::from_utf8_lossy(&output.stderr).into(),
@@ -297,6 +342,19 @@ fn volume_names() {
     }
     for bad in ["", "x", "-a", "db data", "../db", "db:one", "_x"] {
         assert!(!valid_volume(bad))
+    }
+}
+
+#[test]
+fn hub_repo_validation() {
+    assert_eq!(hub_repo("nginx"), Ok("library/nginx".into()));
+    assert_eq!(hub_repo("docker.io/nginx:1.25"), Ok("library/nginx".into()));
+    assert_eq!(hub_repo("org/app:1"), Ok("org/app".into()));
+    assert_eq!(hub_repo("org/app@sha256:abc"), Ok("org/app".into()));
+    assert_eq!(hub_repo("ghcr.io/a/b"), Err(TagError::HubOnly));
+    assert_eq!(hub_repo("localhost:5000/a"), Err(TagError::HubOnly));
+    for bad in ["a/b/c", "A/b", "a?x", ""] {
+        assert_eq!(hub_repo(bad), Err(TagError::Invalid), "input: {bad}");
     }
 }
 

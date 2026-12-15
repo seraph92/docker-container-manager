@@ -90,7 +90,7 @@ impl AppState {
                     if target != ModalBackdrop {
                         match m {
                             Modal::Settings(index) => {
-                                *index = index.saturating_add_signed(n).min(14)
+                                *index = index.saturating_add_signed(n).min(15)
                             }
                             Modal::Help(offset) => {
                                 *offset = offset.saturating_add_signed(n).min(24)

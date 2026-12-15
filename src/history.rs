@@ -20,6 +20,31 @@ pub async fn load(path: &Path) -> io::Result<VecDeque<String>> {
         .collect())
 }
 
+pub async fn load_with_migration(
+    path: &Path,
+    legacy: Option<&Path>,
+) -> io::Result<(VecDeque<String>, bool)> {
+    match fs::read_to_string(path).await {
+        Ok(data) => Ok((
+            data.lines()
+                .filter_map(|line| serde_json::from_str::<String>(line).ok())
+                .take(500)
+                .collect(),
+            false,
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if let Some(old) = legacy
+                && fs::try_exists(old).await.unwrap_or(false)
+            {
+                let entries = load(old).await?;
+                return Ok((entries, true));
+            }
+            Ok((VecDeque::new(), false))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn save(path: &Path, entries: &[String]) -> io::Result<()> {
     use tokio::io::AsyncWriteExt;
     let temp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -29,7 +54,11 @@ pub async fn save(path: &Path, entries: &[String]) -> io::Result<()> {
         data.push(b'\n');
     }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).await?
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)
+            .await?
     }
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -62,10 +91,18 @@ impl Writer {
         }
     }
 
-    pub fn spawn(path: PathBuf) -> Self {
+    pub fn spawn(path: PathBuf, legacy: Option<PathBuf>) -> Self {
+        let mut legacy = legacy;
         Self::with_saver(Duration::from_millis(500), move |entries| {
             let path = path.clone();
-            async move { save(&path, &entries).await }
+            let remove_legacy = legacy.take();
+            async move {
+                save(&path, &entries).await?;
+                if let Some(old) = remove_legacy {
+                    let _ = fs::remove_file(old).await;
+                }
+                Ok(())
+            }
         })
     }
 
@@ -166,5 +203,24 @@ mod tests {
         let loaded = load(&path).await.unwrap();
         assert_eq!(loaded.front().map(String::as_str), Some("entry-9"));
         assert_eq!(loaded.len(), 10);
+    }
+
+    #[tokio::test]
+    async fn migrates_legacy_history_and_removes_old_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("config/history.jsonl");
+        let new = dir.path().join("state/history.jsonl");
+        save(&old, &["old-entry".to_string()]).await.unwrap();
+        let (mut entries, migrated) = load_with_migration(&new, Some(&old)).await.unwrap();
+        assert!(migrated);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0], "old-entry");
+
+        entries.push_front("new-entry".into());
+        let writer = Writer::spawn(new.clone(), Some(old.clone()));
+        writer.close(Some(&entries)).await;
+        assert!(new.exists());
+        assert!(!old.exists());
+        assert_eq!(load(&new).await.unwrap().len(), 2);
     }
 }

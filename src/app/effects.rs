@@ -265,6 +265,23 @@ impl Runtime {
                         .await;
                 });
             }
+            Effect::CheckRoot(raw) => {
+                let sender = self.tx.clone();
+                tokio::spawn(async move {
+                    let expanded = logs::expand(&raw);
+                    let result =
+                        tokio::task::spawn_blocking(move || match expanded.canonicalize() {
+                            Ok(abs) if abs.is_dir() => Ok(abs),
+                            _ => Err(Key::RootNotDir),
+                        })
+                        .await
+                        .unwrap_or(Err(Key::RootNotDir));
+                    let _ = sender.send(Msg::RootChecked(raw, result)).await;
+                });
+            }
+            Effect::Roots(roots) => {
+                let _ = self.refresh.send(InventoryCmd::Roots(roots));
+            }
             Effect::Export(mut req) => {
                 req.path = logs::expand(&req.path.to_string_lossy());
                 let sender = self.tx.clone();

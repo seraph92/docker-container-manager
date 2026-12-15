@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — 2026-12-15
+
+### Added
+- Phase 2 Compose stack workflows (scan stack roots, create/edit/unregister stacks, build, recreate, remove).
+- Docker resource views (Images, Volumes, Networks), volume creation, and registry login handling.
+- Project-wide aggregated logs, regex log search, and keyboard/mouse action menu (`m`).
+- Deploy diff modal with secret masking and Compose validation error viewer after editing.
+- In-app Stack Roots manager inside Settings (`,`).
+- CI Docker integration test job and `cargo audit` check.
+
+### Fixed
+- Extracted effect runtime (`app/effects.rs`) and made `Unregister` and `history.jsonl` writes non-blocking (RV-01, RV-01b).
+- Preserved incoming messages in a bounded queue while the TUI is suspended for shell/editor/login (RV-02).
+- Supported `VISUAL` and argument-bearing `EDITOR` commands without shell interpolation, and surfaced `compose config` stderr (RV-03).
+- Validated Docker Hub repository names, handled missing `curl`, and restricted tag listing to Docker Hub (RV-04).
+- Stabilized CPU/MEM list sorting with 5s interval and 2s input-idle debounce (RV-05).
+- Allowed adding/removing stack roots at runtime without restarting (RV-06).
+- Moved default `history.jsonl` to XDG state directory with automatic migration from config directory (RV-07).
+
 ## 0.1.0 — 2026-12-14
 
 First public release of dcm.

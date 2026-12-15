@@ -483,3 +483,18 @@ fn edit_deploy_and_error_modals() {
         insta::assert_snapshot!(format!("edit_error_{lang:?}_80"), render(&s, 80, 24));
     }
 }
+
+#[test]
+fn roots_modal() {
+    use dcm::app::operations::Modal;
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        s.config.general.stack_roots = vec!["/srv/stacks".into(), "/opt/compose".into()];
+        s.modal = Some(Modal::Roots {
+            index: 0,
+            add: None,
+            confirm_remove: false,
+        });
+        insta::assert_snapshot!(format!("roots_{lang:?}_80"), render(&s, 80, 24));
+    }
+}

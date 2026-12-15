@@ -14,6 +14,7 @@ use tokio::{
 pub enum InventoryCmd {
     Refresh,
     Interval(Duration),
+    Roots(Vec<std::path::PathBuf>),
 }
 pub async fn run<D: DockerApi>(
     api: D,
@@ -28,7 +29,7 @@ pub async fn with_roots<D: DockerApi>(
     mut interval: Duration,
     mut commands: mpsc::UnboundedReceiver<InventoryCmd>,
     tx: mpsc::Sender<Msg>,
-    roots: Vec<std::path::PathBuf>,
+    mut roots: Vec<std::path::PathBuf>,
 ) {
     let mut previous: Vec<ProjectInfo> = Vec::new();
     loop {
@@ -37,7 +38,12 @@ pub async fn with_roots<D: DockerApi>(
         loop {
             tokio::select! {
             _=tx.closed()=>return,
-            cmd=commands.recv()=>match cmd{Some(InventoryCmd::Refresh)=>{},Some(InventoryCmd::Interval(d))=>interval=d,None=>return},
+            cmd=commands.recv()=>match cmd{
+                Some(InventoryCmd::Refresh)=>{},
+                Some(InventoryCmd::Interval(d))=>interval=d,
+                Some(InventoryCmd::Roots(r))=>roots=r,
+                None=>return,
+            },
             _=time::sleep_until(next)=>{},
             event=events.next()=>{
             match event{
@@ -258,5 +264,41 @@ mod tests {
         }
         drop(tx);
         handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn roots_command_rescans_and_replays() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::stacks::create(dir.path(), "mystack", true).unwrap();
+        let api = FakeDocker {
+            events: Default::default(),
+            pings: Default::default(),
+        };
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::channel(8);
+        let worker = crate::worker::service("inventory", tx.clone(), cmd_rx, move |rx| {
+            with_roots(api.clone(), Duration::from_secs(60), rx, tx.clone(), vec![])
+        });
+        // Initial inventory has no projects.
+        let Some(Msg::Inventory(_, initial)) = time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+        else {
+            panic!("expected initial inventory");
+        };
+        assert!(initial.is_empty());
+
+        cmd_tx
+            .send(InventoryCmd::Roots(vec![dir.path().to_path_buf()]))
+            .unwrap();
+        let Some(Msg::Inventory(_, updated)) = time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+        else {
+            panic!("expected updated inventory");
+        };
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0].key, ProjectKey::Compose("mystack".into()));
+        worker.abort();
     }
 }

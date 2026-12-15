@@ -364,5 +364,62 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
                 hint,
             );
         }
+        Modal::Roots {
+            index,
+            add,
+            confirm_remove,
+        } => {
+            let area = popup(f, hits, tr(l, Key::RootsTitle), 72, 16);
+            let [list, prompt_area, hint] =
+                Layout::vertical([Min(0), Length(2), Length(1)]).areas(area);
+            let roots = &s.config.general.stack_roots;
+            if roots.is_empty() {
+                f.render_widget(Line::from(tr(l, Key::CommonNone)).dark_gray(), list);
+            } else {
+                let skip = index.saturating_sub(list.height.saturating_sub(1) as usize);
+                for (i, root) in roots
+                    .iter()
+                    .enumerate()
+                    .skip(skip)
+                    .take(list.height as usize)
+                {
+                    let r = Rect::new(list.x, list.y + (i - skip) as u16, list.width, 1);
+                    let line = Line::from(format!(
+                        " {} {}",
+                        if i == *index { "▶" } else { " " },
+                        root.display()
+                    ));
+                    f.render_widget(if i == *index { line.reversed() } else { line }, r);
+                }
+            }
+            if let Some(edit) = add {
+                let prefix = format!("{}: ", tr(l, Key::RootAdd));
+                let col = (prefix.width() + edit.width()) as u16;
+                let scroll = col.saturating_sub(prompt_area.width.saturating_sub(1));
+                f.set_cursor_position((prompt_area.x + col - scroll, prompt_area.y));
+                f.render_widget(
+                    Paragraph::new(format!("{prefix}{}", edit.text))
+                        .scroll((0, scroll))
+                        .yellow(),
+                    prompt_area,
+                );
+            } else if *confirm_remove && let Some(path) = roots.get(*index) {
+                let ask = trf(
+                    l,
+                    Key::RootRemoveAsk,
+                    &[("path", &path.display().to_string())],
+                );
+                f.render_widget(
+                    Paragraph::new(format!("{ask}  {}", tr(l, Key::AcceptTask)))
+                        .wrap(Wrap { trim: true })
+                        .yellow(),
+                    prompt_area,
+                );
+            }
+            f.render_widget(
+                Line::from(tr(l, Key::RootsKeys)).centered().dark_gray(),
+                hint,
+            );
+        }
     }
 }

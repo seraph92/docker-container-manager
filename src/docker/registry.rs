@@ -7,7 +7,7 @@ use super::{
 use std::{io, process::Stdio, time::Duration};
 use tokio::process::Command;
 
-fn registry(image: &str) -> Option<&str> {
+pub(super) fn registry(image: &str) -> Option<&str> {
     let Some((first, _)) = image.split_once('/') else {
         return Some("docker.io");
     };

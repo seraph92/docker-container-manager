@@ -41,6 +41,7 @@ pub enum Msg {
     Created(io::Result<Request>),
     Edited(Request, io::Result<crate::stacks::EditOutcome>),
     Unregistered(io::Result<()>),
+    RootChecked(String, Result<PathBuf, Key>),
     LoginEnded(bool),
     ShellEnded(String, io::Result<i32>),
     Tick,
@@ -72,6 +73,8 @@ pub enum Effect {
     Fetch(crate::docker::detail::Fetch),
     Export(logs::Export),
     CheckPath(String),
+    CheckRoot(String),
+    Roots(Vec<PathBuf>),
     Job(u64, Request),
     Cancel(u64),
     Refresh,
@@ -84,6 +87,7 @@ pub struct AppState {
     pub no_color: bool,
     pub ops: Operations,
     pub now: DateTime<Local>,
+    pub last_input: Option<DateTime<Local>>,
     pub modal: Option<Modal>,
     pub dirty: bool,
     pub mouse_changed: bool,
@@ -207,6 +211,7 @@ impl AppState {
                 };
                 self.config.ui.sort = sort.into();
                 self.tree.rebuild(&self.config, self.tree.index());
+                self.tree.sorted_at = Some(self.now);
                 let lang = self.config.general.language;
                 self.notify(trf(lang, Key::ListSort, &[("key", tr(lang, key))]), 3);
                 return vec![Effect::Save];
@@ -300,6 +305,35 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             s.notify(text, 5);
             return vec![Effect::Refresh];
         }
+        Msg::RootChecked(raw, result) => {
+            let l = s.config.general.language;
+            match result {
+                Ok(path) => {
+                    if s.config.general.stack_roots.contains(&path) {
+                        s.notify(
+                            trf(
+                                l,
+                                Key::RootDuplicate,
+                                &[("path", &path.display().to_string())],
+                            ),
+                            5,
+                        );
+                    } else {
+                        s.config.general.stack_roots.push(path);
+                        let roots = s.config.general.stack_roots.clone();
+                        if let Some(Modal::Roots { index, add, .. }) = &mut s.modal {
+                            *add = None;
+                            *index = roots.len().saturating_sub(1);
+                        }
+                        s.dirty = true;
+                        return vec![Effect::Save, Effect::Roots(roots)];
+                    }
+                }
+                Err(key) => {
+                    s.notify(trf(l, key, &[("path", &raw)]), 5);
+                }
+            }
+        }
         Msg::Resources(result) => return s.resource_result(result),
         Msg::Created(result) => match result {
             Ok(req) => return vec![Effect::Editor(req)],
@@ -383,8 +417,11 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
         }
         Msg::Stats(snapshot) => {
             s.tree.stats = snapshot;
-            if matches!(s.config.ui.sort.as_str(), "cpu" | "mem") {
-                s.tree.rebuild(&s.config, s.tree.index())
+            if matches!(s.config.ui.sort.as_str(), "cpu" | "mem")
+                && tree::resort_due(s.now, s.tree.sorted_at, s.last_input)
+            {
+                s.tree.rebuild(&s.config, s.tree.index());
+                s.tree.sorted_at = Some(s.now);
             }
         }
         Msg::Docker(e) => {
@@ -412,13 +449,17 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             s.ops.frame += 1
         }
         Msg::Mouse(g) if s.tools.open() => return s.tool_mouse(g),
-        Msg::Mouse(g) => return s.mouse(g),
+        Msg::Mouse(g) => {
+            s.last_input = Some(s.now);
+            return s.mouse(g);
+        }
         Msg::Action(a) => {
             s.dirty = true;
             return s.action(a);
         }
         Msg::Input(Event::Key(k)) if k.kind != KeyEventKind::Release => {
             s.dirty = true;
+            s.last_input = Some(s.now);
             if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
                 return vec![Effect::Exit];
             }
@@ -485,6 +526,8 @@ pub struct SettingsFile {
     pub path: PathBuf,
     pub socket: Option<PathBuf>,
     pub log_path: PathBuf,
+    pub history_path: PathBuf,
+    pub legacy_history_path: Option<PathBuf>,
     pub original: Config,
     pub backup: bool,
 }
@@ -496,6 +539,7 @@ impl SettingsFile {
         if s.settings.lang_changed {
             self.original.general.language = s.config.general.language
         }
+        self.original.general.stack_roots = s.config.general.stack_roots.clone();
         let save_dir = if s.settings.reset {
             Config::default().logs.save_dir
         } else {
@@ -558,15 +602,22 @@ fn decode_event(
 }
 
 async fn init_history(file: &SettingsFile, state: &mut AppState) -> crate::history::Writer {
-    let history_path = file
-        .path
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("history.jsonl");
-    let writer = match crate::history::load(&history_path).await {
-        Ok(entries) => {
+    let writer = match crate::history::load_with_migration(
+        &file.history_path,
+        file.legacy_history_path.as_deref(),
+    )
+    .await
+    {
+        Ok((entries, migrated)) => {
             state.ops.history = entries;
-            crate::history::Writer::spawn(history_path)
+            crate::history::Writer::spawn(
+                file.history_path.clone(),
+                if migrated {
+                    file.legacy_history_path.clone()
+                } else {
+                    None
+                },
+            )
         }
         Err(_) => {
             tracing::warn!("history read failed");

@@ -3,6 +3,7 @@ use crate::{
     docker::*,
     input::{edit::Edit, keymap::Action},
 };
+use chrono::{DateTime, Local};
 use std::collections::{HashMap, HashSet};
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum TreeSel {
@@ -21,6 +22,44 @@ pub struct TreeState {
     pub editing: bool,
     pub offset: usize,
     pub height: usize,
+    pub sorted_at: Option<DateTime<Local>>,
+}
+
+pub fn resort_due(
+    now: DateTime<Local>,
+    sorted_at: Option<DateTime<Local>>,
+    last_input: Option<DateTime<Local>>,
+) -> bool {
+    let sort_ok = sorted_at.is_none_or(|t| (now - t).num_milliseconds() >= 5000);
+    let input_ok = last_input.is_none_or(|t| (now - t).num_milliseconds() >= 2000);
+    sort_ok && input_ok
+}
+
+#[test]
+fn resort_due_boundaries() {
+    use chrono::Duration;
+    let now = Local::now();
+    assert!(resort_due(now, None, None));
+    assert!(!resort_due(
+        now,
+        Some(now - Duration::milliseconds(4900)),
+        None
+    ));
+    assert!(resort_due(
+        now,
+        Some(now - Duration::milliseconds(5000)),
+        None
+    ));
+    assert!(!resort_due(
+        now,
+        Some(now - Duration::milliseconds(5000)),
+        Some(now - Duration::milliseconds(1900))
+    ));
+    assert!(resort_due(
+        now,
+        Some(now - Duration::milliseconds(5000)),
+        Some(now - Duration::milliseconds(2000))
+    ));
 }
 impl TreeState {
     pub fn ids<'a>(&'a self, row: &'a TreeSel) -> &'a [String] {

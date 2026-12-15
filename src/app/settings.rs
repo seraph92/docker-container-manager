@@ -79,15 +79,23 @@ impl AppState {
     pub fn settings_key(&mut self, index: usize, code: KeyCode) -> Vec<Effect> {
         use KeyCode::*;
         match code {
-            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 15)),
-            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 14) % 15)),
+            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 16)),
+            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 15) % 16)),
             Char('h' | 'l' | ' ') | Left | Right | Enter => {
-                if index == 14 {
+                if index == 15 {
                     self.modal = None;
                     return vec![];
                 }
-                if index == 13 {
+                if index == 14 {
                     self.modal = Some(Modal::Reset(true));
+                    return vec![];
+                }
+                if index == 13 {
+                    self.modal = Some(Modal::Roots {
+                        index: 0,
+                        add: None,
+                        confirm_remove: false,
+                    });
                     return vec![];
                 }
                 let delta = if matches!(code, Char('h') | Left) {
@@ -157,7 +165,7 @@ impl AppState {
                 self.detail.reveal = false
             }
             12 => c.ui.show_oneoff = !c.ui.show_oneoff,
-            13 => {
+            14 => {
                 *c = Config::default();
                 self.mouse_changed = true;
                 self.settings.lang_changed = true;
@@ -170,17 +178,20 @@ impl AppState {
             _ => return vec![],
         }
         let mut fx = vec![];
-        if matches!(index, 1 | 13) {
+        if matches!(index, 1 | 14) {
             fx.push(Effect::Capture(c.general.mouse))
         }
-        if matches!(index, 2 | 13) {
+        if matches!(index, 2 | 14) {
             fx.push(Effect::Resync(c.refresh.resync_interval_secs as u64))
         }
-        if matches!(index, 3 | 13) {
+        if matches!(index, 3 | 14) {
             if !c.refresh.stats_enabled {
                 self.tree.stats.clear()
             }
             fx.push(Effect::Stats(StatsCmd::SetEnabled(c.refresh.stats_enabled)))
+        }
+        if index == 14 {
+            fx.push(Effect::Roots(c.general.stack_roots.clone()));
         }
         self.tree.rebuild(c, self.tree.index());
         fx.push(Effect::Save);
@@ -203,6 +214,6 @@ fn cycles() {
     assert_eq!(s.setting_values().len(), FIELDS.len());
     s.change(0, 1);
     assert_eq!(s.setting_values()[0], "한국어");
-    s.change(13, 1);
+    s.change(14, 1);
     assert_eq!(s.config, Config::default())
 }

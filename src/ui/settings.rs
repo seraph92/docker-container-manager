@@ -4,7 +4,7 @@ use ratatui::text::Line;
 
 pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
     let lang = s.config.general.language;
-    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 20);
+    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 21);
     let row = |y| Rect::new(area.x, area.y + y, area.width, 1);
     let values = s.setting_values();
     for (i, &key) in FIELDS.iter().enumerate() {
@@ -34,10 +34,30 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
             HitTarget::SettingsArrow(i, 1),
         );
     }
-    for (i, label) in [(13, Key::SettingsReset), (14, Key::CommonClose)] {
+    let roots_r = row(13);
+    let roots_label = trf(
+        lang,
+        Key::SettingsRoots,
+        &[("n", &s.config.general.stack_roots.len().to_string())],
+    );
+    let roots_text = Line::from(format!(
+        " {} {}   Enter",
+        if index == 13 { "▶" } else { " " },
+        column(&roots_label, 27),
+    ));
+    f.render_widget(
+        if index == 13 {
+            roots_text.reversed()
+        } else {
+            roots_text
+        },
+        roots_r,
+    );
+    hits.register(roots_r, HitTarget::SettingsRow(13));
+    for (i, label) in [(14, Key::SettingsReset), (15, Key::CommonClose)] {
         let r = Rect::new(
-            area.x + if i == 13 { 1 } else { area.width - 25 },
-            area.y + 14,
+            area.x + if i == 14 { 1 } else { area.width - 25 },
+            area.y + 15,
             24,
             1,
         );
@@ -46,13 +66,13 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         hits.register(r, HitTarget::SettingsRow(i));
     }
     if let Some(result) = &s.settings.result {
-        f.render_widget(Line::from(result.as_str()).cyan(), row(16))
+        f.render_widget(Line::from(result.as_str()).cyan(), row(17))
     }
     f.render_widget(
         Line::from(tr(lang, Key::SettingsHint))
             .centered()
             .dark_gray(),
-        row(17),
+        row(18),
     );
 }
 pub fn help_lines(s: &AppState) -> Vec<Line<'static>> {

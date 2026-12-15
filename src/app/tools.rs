@@ -63,11 +63,29 @@ impl AppState {
         match result {
             Ok(ResultData::Rows(rows)) => {
                 p.rows = rows;
+                if p.hub == 2 {
+                    p.status = tr(l, Key::TagsScope).into();
+                }
                 p.index = p
                     .created_volume
                     .take()
                     .and_then(|name| p.rows.iter().position(|r| r.name == name))
                     .unwrap_or(0)
+            }
+            Ok(ResultData::TagError(err)) => {
+                p.hub = 0;
+                p.status = tr(
+                    l,
+                    match err {
+                        TagError::HubOnly => Key::TagsHubOnly,
+                        TagError::Invalid => Key::TagsInvalid,
+                    },
+                )
+                .into();
+            }
+            Ok(ResultData::CurlMissing) => {
+                p.hub = 0;
+                p.status = tr(l, Key::TagsCurlMissing).into();
             }
             Ok(ResultData::RegistryDenied(host)) => {
                 p.operation = None;
