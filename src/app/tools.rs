@@ -4,7 +4,7 @@ use KeyCode::*;
 use Kind::*;
 
 // The launcher, mnemonic keys and mouse share the same command order.
-pub const MENU: [(char, u8, Key); 12] = [
+pub const MENU: [(char, u8, Key); 14] = [
     ('i', 5, Key::Images),
     ('v', 6, Key::Volumes),
     ('n', 7, Key::Networks),
@@ -15,6 +15,8 @@ pub const MENU: [(char, u8, Key); 12] = [
     ('x', 10, Key::MenuExec),
     ('u', 11, Key::MenuForget),
     ('d', 12, Key::MenuDelete),
+    ('U', 13, Key::ActServiceUp),
+    ('P', 14, Key::ActServicePull),
     ('s', 2, Key::ActSettings),
     ('h', 1, Key::ActHelp),
 ];
@@ -213,6 +215,8 @@ impl AppState {
             return match number {
                 1 => self.action(Action::Help),
                 2 => self.action(Action::Settings),
+                13 => self.action(Action::ServiceUp),
+                14 => self.action(Action::ServicePull),
                 n => self.tool_key(F(n)),
             };
         }

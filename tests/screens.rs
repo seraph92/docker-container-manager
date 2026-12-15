@@ -293,7 +293,7 @@ fn remote_menu_without_function_keys() {
     let key = |c| press(Char(c));
     let mut numbers = MENU.map(|(_, n, _)| n);
     numbers.sort();
-    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     for (letter, _, _) in MENU {
         assert_eq!(MENU.iter().filter(|(c, _, _)| *c == letter).count(), 1);
     }
@@ -312,7 +312,7 @@ fn remote_menu_without_function_keys() {
         assert_eq!(s.tools.launcher, Some(0));
         insta::assert_snapshot!(format!("menu_{lang:?}"), render(&s, 80, 24));
         term.draw(|f| ui::draw(f, &s, &mut hits)).unwrap();
-        let item = hits.hit(Position::new(30, 5)).unwrap();
+        let item = hits.hit(Position::new(30, 4)).unwrap();
         assert_eq!(item, HitTarget::MenuItem(0));
         assert!(matches!(
             update(&mut s, Msg::Mouse(Gesture::Click(item, false))).as_slice(),

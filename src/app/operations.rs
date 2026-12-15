@@ -343,41 +343,7 @@ impl AppState {
                     .get(id)
                     .ok_or_else(|| msg(Key::ToastContainerGone))?;
                 if op == Op::Recreate {
-                    let meta = c
-                        .compose
-                        .as_ref()
-                        .filter(|m| !m.oneoff && !m.service.is_empty())
-                        .ok_or_else(|| msg(Key::ToastSelectProject))?;
-                    let p = self
-                        .tree
-                        .parent(id)
-                        .filter(|p| p.files_ok)
-                        .ok_or_else(|| msg(Key::ToastSelectProject))?;
-                    if self.ops.compose.is_none() {
-                        return Err(msg(Key::ToastComposeUnavailable));
-                    }
-                    let req = Request {
-                        target: TreeSel::Project(p.key.clone()),
-                        name: meta.project.clone(),
-                        project: Some(p.key.clone()),
-                        ids: p
-                            .containers
-                            .iter()
-                            .filter(|id| {
-                                self.tree.items[*id]
-                                    .compose
-                                    .as_ref()
-                                    .is_some_and(|m| m.service == meta.service)
-                            })
-                            .cloned()
-                            .collect(),
-                        dir: p.working_dir.clone(),
-                        files: p.config_files.clone(),
-                        op,
-                        service: Some(meta.service.clone()),
-                    };
-                    self.available(&req)?;
-                    return Ok(req);
+                    return self.service_request(id, Op::Recreate);
                 }
                 if op == Op::Kill && c.state != ContainerState::Running {
                     return Err(msg(Key::ToastNotRunning));
@@ -415,6 +381,91 @@ impl AppState {
             Ok(())
         }
     }
+    pub fn service_request(&self, id: &str, op: Op) -> Result<Request, String> {
+        let lang = self.config.general.language;
+        let msg = |k| tr(lang, k).to_owned();
+        if self.retry.is_some() {
+            return Err(msg(Key::ToastDisconnected));
+        }
+        let c = self
+            .tree
+            .items
+            .get(id)
+            .ok_or_else(|| msg(Key::ToastContainerGone))?;
+        let meta = c
+            .compose
+            .as_ref()
+            .filter(|m| !m.oneoff && !m.service.is_empty())
+            .ok_or_else(|| msg(Key::ToastSelectComposeContainer))?;
+        if !self.ops.docker {
+            return Err(msg(Key::ToastDockerCliMissing));
+        }
+        if self.ops.compose.is_none() {
+            return Err(msg(Key::ToastComposeUnavailable));
+        }
+        let p = self
+            .tree
+            .parent(id)
+            .ok_or_else(|| msg(Key::ToastSelectComposeContainer))?;
+        if !p.files_ok {
+            return Err(trf(
+                lang,
+                Key::ToastFilesMissing,
+                &[(
+                    "path",
+                    &p.missing
+                        .first()
+                        .or(p.working_dir.as_ref())
+                        .map_or_else(|| meta.project.clone(), |p| p.display().to_string()),
+                )],
+            ));
+        }
+        let req = Request {
+            target: TreeSel::Project(p.key.clone()),
+            name: meta.project.clone(),
+            project: Some(p.key.clone()),
+            ids: p
+                .containers
+                .iter()
+                .filter(|cid| {
+                    self.tree
+                        .items
+                        .get(*cid)
+                        .and_then(|item| item.compose.as_ref())
+                        .is_some_and(|m| m.service == meta.service)
+                })
+                .cloned()
+                .collect(),
+            dir: p.working_dir.clone(),
+            files: p.config_files.clone(),
+            op,
+            service: Some(meta.service.clone()),
+        };
+        self.available(&req)?;
+        Ok(req)
+    }
+
+    pub fn propose_service(&mut self, op: Op) -> Vec<Effect> {
+        let res = match &self.tree.selected {
+            Some(TreeSel::Container(id)) => self.service_request(id, op),
+            _ => Err(tr(
+                self.config.general.language,
+                Key::ToastSelectComposeContainer,
+            )
+            .into()),
+        };
+        match res {
+            Ok(req) => {
+                self.modal = Some(Modal::Confirm {
+                    request: Some(req),
+                    cancel: false,
+                });
+            }
+            Err(e) => self.notify(e, 4),
+        }
+        vec![]
+    }
+
     pub fn propose(&mut self, op: Op) -> Vec<Effect> {
         match self.request(op) {
             Ok(req) if op == Op::Start && matches!(req.target, TreeSel::Container(_)) => {
@@ -862,5 +913,89 @@ mod tests {
         s.now = now + chrono::Duration::seconds(60);
         update(&mut s, Msg::HookFailed("exit 1".into()));
         assert!(s.toast.is_some());
+    }
+
+    #[test]
+    fn service_request_validation_and_args() {
+        let mut s = AppState::default();
+        s.ops.docker = true;
+        s.ops.compose = Some("5.8.1".into());
+        let make_c = |id: &str, compose: Option<ComposeMeta>| ContainerInfo {
+            id: id.into(),
+            name: id.into(),
+            image: "alpine".into(),
+            state: ContainerState::Running,
+            status_text: "Up".into(),
+            health: Health::None,
+            created: 1,
+            ports: vec![],
+            compose,
+            tty: None,
+        };
+        let regular = ComposeMeta {
+            project: "demo".into(),
+            service: "web".into(),
+            working_dir: Some("/demo".into()),
+            config_files: vec!["/demo/compose.yml".into()],
+            container_number: Some(1),
+            oneoff: false,
+        };
+        let oneoff = ComposeMeta {
+            oneoff: true,
+            ..regular.clone()
+        };
+        let items = vec![
+            make_c("c_reg", Some(regular)),
+            make_c("c_oneoff", Some(oneoff)),
+            make_c("c_alone", None),
+        ];
+        let mut projects = group::group(&items, &[], &group::Local);
+        for p in &mut projects {
+            p.files_ok = true;
+        }
+        s.tree.refresh(items, projects, &s.config);
+
+        assert!(s.service_request("c_alone", Op::Up).is_err());
+        assert!(s.service_request("c_oneoff", Op::Up).is_err());
+
+        let up = s.service_request("c_reg", Op::Up).unwrap();
+        assert_eq!(up.service.as_deref(), Some("web"));
+        let mut up_cmd =
+            crate::compose::command(&up.name, up.dir.as_deref().unwrap(), &up.files, up.op, None);
+        up_cmd.arg("--").arg(up.service.as_deref().unwrap());
+        let args: Vec<_> = up_cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.ends_with(&["up".into(), "-d".into(), "--".into(), "web".into()]));
+
+        let pull = s.service_request("c_reg", Op::Pull).unwrap();
+        let mut pull_cmd = crate::compose::command(
+            &pull.name,
+            pull.dir.as_deref().unwrap(),
+            &pull.files,
+            pull.op,
+            None,
+        );
+        pull_cmd.arg("--").arg(pull.service.as_deref().unwrap());
+        let pull_args: Vec<_> = pull_cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(pull_args.ends_with(&["pull".into(), "--".into(), "web".into()]));
+
+        // Running project job conflicts with service request
+        s.ops.jobs.push_front(Job {
+            id: 1,
+            req: up.clone(),
+            status: Status::Running,
+            started: Local::now(),
+            duration: None,
+            output: VecDeque::new(),
+            unread: false,
+        });
+        assert!(s.service_request("c_reg", Op::Pull).is_err());
     }
 }

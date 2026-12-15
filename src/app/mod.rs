@@ -187,6 +187,8 @@ impl AppState {
                 })
             }
             Action::Op(op) => return self.propose(op),
+            Action::ServiceUp => return self.propose_service(crate::jobs::Op::Up),
+            Action::ServicePull => return self.propose_service(crate::jobs::Op::Pull),
             Action::Reveal if self.detail.focus && self.detail.tab == Tab::Info => {
                 self.detail.reveal = !self.detail.reveal
             }

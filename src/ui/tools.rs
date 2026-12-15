@@ -10,8 +10,13 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
         for (i, (letter, number, label)) in MENU.into_iter().enumerate() {
             let row = Rect::new(body.x, body.y + i as u16, body.width, 1);
             hits.register(row, HitTarget::MenuItem(i));
+            let fkey = if number <= 12 {
+                format!("F{number}")
+            } else {
+                String::new()
+            };
             let line = Paragraph::new(format!(
-                "  {letter}   {} F{number}",
+                "  {letter}   {} {fkey}",
                 crate::text::column(t(label), 38)
             ));
             f.render_widget(

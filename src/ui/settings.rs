@@ -127,6 +127,7 @@ pub fn help_lines(s: &AppState) -> Vec<Line<'static>> {
         ("/ o i", HelpFind),
         ("s S r K e", HelpControl),
         ("u D p y", HelpProject),
+        ("U / P", ActServiceUp),
         ("B R X", HelpMore),
         ("m t / m x", HelpAdvanced),
         ("m u / m d", HelpDown),

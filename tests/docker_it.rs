@@ -167,3 +167,35 @@ async fn named_volume_lifecycle() {
     );
     assert!(matches!(duplicate, Ok(ResultData::ExistingVolume)));
 }
+
+#[tokio::test]
+#[ignore = "requires dcm-test stack"]
+async fn service_up_preserves_other_service_id() {
+    let (client, _) = connect(None, Lang::En).await.unwrap();
+    let before = client.list_containers().await.unwrap();
+    let other_id = before
+        .iter()
+        .find(|c| c.name == "dcm-test-logger-1")
+        .expect("dcm-test-logger-1 must be running")
+        .id
+        .clone();
+    let dir = std::path::Path::new("tests/fixtures/compose/dcm-test");
+    let mut cmd = dcm::compose::command(
+        "dcm-test",
+        dir,
+        &[dir.join("compose.yml")],
+        dcm::jobs::Op::Up,
+        None,
+    );
+    cmd.arg("--").arg("tty");
+    let status = cmd.status().await.unwrap();
+    assert!(status.success());
+    let after = client.list_containers().await.unwrap();
+    let other_after = after
+        .iter()
+        .find(|c| c.name == "dcm-test-logger-1")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(other_id, other_after);
+}

@@ -52,10 +52,11 @@ fn prompt(s: &AppState, req: Option<&Request>) -> (String, String) {
         (_, Op::Restart) => Key::ConfirmRestartContainer,
         _ => Key::ConfirmStopContainer,
     };
-    let mut text = trf(l, key, &[("op", label), ("name", &req.name)]);
-    if let Some(service) = &req.service {
-        text.push_str(&format!(" [{service}]"));
-    }
+    let display_name = match &req.service {
+        Some(service) => format!("{}/{service}", req.name),
+        None => req.name.clone(),
+    };
+    let mut text = trf(l, key, &[("op", label), ("name", &display_name)]);
     if matches!(req.target, TreeSel::Project(_)) {
         let mut names = req
             .ids
