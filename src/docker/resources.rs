@@ -1,6 +1,5 @@
 use super::{DockerError, Response, client::BollardDocker};
 use bollard::{models::*, query_parameters::*};
-use futures::TryStreamExt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -15,12 +14,14 @@ pub struct Row {
     pub details: String,
     pub users: Vec<String>,
     pub digests: Vec<String>,
+    pub compose_build: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Task {
     List,
     Prune,
     Delete(String),
+    Volume(String),
     Bridge(String),
     Link(String, String, bool),
     Pull(String),
@@ -31,7 +32,33 @@ pub enum Task {
 pub enum ResultData {
     Rows(Vec<Row>),
     Updated(bool),
+    RegistryDenied(String),
+    LocalBuild,
+    NoTag,
+    NoDigest,
+    InvalidVolume,
+    ExistingVolume,
     Done,
+}
+
+pub fn valid_volume(name: &str) -> bool {
+    name.len() >= 2
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+// Only infer a local build for Compose's generated repository name.
+// A tagged build with an explicit registry remains eligible for remote checks.
+fn generated_tag(tag: &str, labels: &std::collections::HashMap<String, String>) -> bool {
+    let (Some(project), Some(service)) = (
+        labels.get("com.docker.compose.project"),
+        labels.get("com.docker.compose.service"),
+    ) else {
+        return false;
+    };
+    !project.is_empty() && !service.is_empty() && tag == format!("{project}-{service}:latest")
 }
 
 impl BollardDocker {
@@ -50,6 +77,10 @@ impl BollardDocker {
                     Images => {
                         for i in api.list_images(None::<ListImagesOptions>).await? {
                             rows.push(Row {
+                                compose_build: i
+                                    .repo_tags
+                                    .first()
+                                    .is_some_and(|name| generated_tag(name, &i.labels)),
                                 name: i.repo_tags.first().cloned().unwrap_or_else(|| i.id.clone()),
                                 details: format!(
                                     "{} MiB   {}   {}",
@@ -150,6 +181,27 @@ impl BollardDocker {
                 }
                 Networks => api.remove_network(&id).await?,
             },
+            Task::Volume(name) => {
+                if !valid_volume(&name) {
+                    return Ok(ResultData::InvalidVolume);
+                }
+                // Docker create is idempotent. Report an existing name instead of
+                // presenting a pre-existing data volume as newly created.
+                match api.inspect_volume(&name).await {
+                    Ok(_) => return Ok(ResultData::ExistingVolume),
+                    Err(bollard::errors::Error::DockerResponseServerError {
+                        status_code: 404,
+                        ..
+                    }) => {}
+                    Err(e) => return Err(e.into()),
+                }
+                api.create_volume(VolumeCreateRequest {
+                    name: Some(name),
+                    driver: Some("local".into()),
+                    ..Default::default()
+                })
+                .await?;
+            }
             Task::Bridge(name) => {
                 api.create_network(NetworkCreateRequest {
                     name,
@@ -178,38 +230,8 @@ impl BollardDocker {
                 )
                 .await?
             }
-            Task::Check(row) => {
-                let digest = api
-                    .inspect_registry_image(&row.name, None)
-                    .await?
-                    .descriptor
-                    .digest;
-                return Ok(ResultData::Updated(!row.digests.iter().any(|d| {
-                    d.split_once('@')
-                        .is_some_and(|(_, v)| Some(v) == digest.as_deref())
-                })));
-            }
-            Task::Pull(name) => {
-                let (repo, tag) = name
-                    .rsplit_once(':')
-                    .filter(|(_, t)| !t.contains('/'))
-                    .unwrap_or((&name, "latest"));
-                let mut stream = api.create_image(
-                    Some(
-                        CreateImageOptionsBuilder::default()
-                            .from_image(repo)
-                            .tag(tag)
-                            .build(),
-                    ),
-                    None,
-                    None,
-                );
-                while let Some(info) = stream.try_next().await? {
-                    if let Some(err) = info.error_detail {
-                        return Err(DockerError::Other(err.message.unwrap_or_default()));
-                    }
-                }
-            }
+            Task::Check(row) => return self.check_image(row).await,
+            Task::Pull(name) => return self.pull_image(&name).await,
             Task::Search(term) => {
                 let hits = api
                     .search_images(
@@ -267,4 +289,28 @@ impl BollardDocker {
         }
         Ok(ResultData::Done)
     }
+}
+#[test]
+fn volume_names() {
+    for good in ["v1", "db.data", "redis-cache_2"] {
+        assert!(valid_volume(good))
+    }
+    for bad in ["", "x", "-a", "db data", "../db", "db:one", "_x"] {
+        assert!(!valid_volume(bad))
+    }
+}
+
+#[test]
+fn compose_default_tag_requires_both_labels() {
+    let labels = std::collections::HashMap::from([
+        ("com.docker.compose.project".to_owned(), "shop".to_owned()),
+        (
+            "com.docker.compose.service".to_owned(),
+            "backend".to_owned(),
+        ),
+    ]);
+    assert!(generated_tag("shop-backend:latest", &labels));
+    assert!(!generated_tag("shop-backend:latest", &Default::default()));
+    assert!(!generated_tag("example.com/shop-backend:latest", &labels));
+    assert!(!generated_tag("shop-backend:stable", &labels));
 }

@@ -327,3 +327,10 @@ Each immediate child directory is checked for the first of `compose.yaml`, `comp
 - In Networks, use `n` to create a bridge and `+` or `-` to connect or disconnect a container.
 - Usage includes stopped containers. P uses Docker's default scope for dangling images, unused anonymous volumes or unused networks. Pruning volumes deletes data.
 - Right-click a tree row for actions. H shows the last 500 history entries saved in `history.jsonl` beside your config.
+
+### Image access and new volumes
+
+- In `m i`, `u` checks for updates. If the Compose project and service labels match the generated tag, dcm skips the remote lookup. Return with `q` and use `B` on the project to build and deploy after confirmation.
+- When a registry denies access, dcm retries the read with Docker Buildx and your saved Docker credentials. If denied again, verify the displayed host and press `l` (lowercase L), then `y` to run Docker login. Retry `u` or `p` afterward. Docker may save credentials according to its configuration. Private repositories require read access.
+- On Linux, if access to the standard Docker socket is denied at startup, press `y` and Enter to retry via `sudo -g docker`. This runs as your user with the docker group for the session, subject to sudo policy. Enter a password only at sudo's terminal prompt if requested. Registry authentication failures do not trigger sudo.
+- Press `m v`, then `n`, type a unique name, press Enter and confirm with `y` to create an empty local volume. Use at least two characters starting with a letter or digit. Dots, underscores and hyphens are allowed. The new volume is selected automatically.

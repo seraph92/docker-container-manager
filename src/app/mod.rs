@@ -44,6 +44,7 @@ pub enum Msg {
     Created(io::Result<Request>),
     Edited(Request, bool),
     Unregistered(io::Result<()>),
+    LoginEnded(bool),
     ShellEnded(String, io::Result<i32>),
     Tick,
     Inventory(Vec<ContainerInfo>, Vec<ProjectInfo>),
@@ -61,6 +62,7 @@ pub enum Msg {
 pub enum Effect {
     Exit,
     Resource(resources::Kind, resources::Task),
+    Login(String),
     Editor(Request),
     Unregister(ProjectInfo, bool),
     Create(PathBuf, String, bool),
@@ -241,6 +243,16 @@ pub fn update(s: &mut AppState, msg: Msg) -> Vec<Effect> {
 }
 fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
     match msg {
+        Msg::LoginEnded(ok) => {
+            if ok {
+                s.tools.login = None;
+            }
+            s.tools.status = tr(
+                s.config.general.language,
+                if ok { Key::LoginOk } else { Key::LoginFail },
+            )
+            .into();
+        }
         Msg::Edited(req, valid) => {
             if valid {
                 s.modal = Some(Modal::Confirm {
@@ -656,22 +668,31 @@ pub async fn run(
                         let _ = sender.send(Msg::Created(result)).await;
                     });
                 }
-                Effect::Editor(_) | Effect::Shell(..) => {
+                Effect::Login(_) | Effect::Editor(_) | Effect::Shell(..) => {
+                    let login = matches!(effect, Effect::Login(_));
                     let (id, name, edit, args) = match effect {
+                        Effect::Login(host) => (String::new(), host, None, vec![]),
                         Effect::Editor(req) => (String::new(), req.name.clone(), Some(req), vec![]),
                         Effect::Shell(id, name, args) => (id, name, None, args),
                         _ => continue,
                     };
                     if let Err(e) = input.pause() {
                         let _ = input.resume();
-                        update(&mut state, Msg::ShellEnded(name, Err(e)));
+                        update(
+                            &mut state,
+                            if login {
+                                Msg::LoginEnded(false)
+                            } else {
+                                Msg::ShellEnded(name, Err(e))
+                            },
+                        );
                         continue;
                     }
                     drop(guard.take());
                     while events.try_recv().is_ok() {}
                     let result = tokio::select! {
                     result=async{
-                    if let Some(req)=&edit{crate::stacks::edit(req,file.socket.as_deref()).await}
+                    if login{registry::login(&name).await}else if let Some(req)=&edit{crate::stacks::edit(req,file.socket.as_deref()).await}
                     else{crate::shell::run(&id,&name,&state.config,file.socket.as_deref(),&args).await}
                     }=>result,
                     _=term.recv()=>break 'main,
@@ -682,7 +703,9 @@ pub async fn run(
                     terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
                     input.resume()?;
                     state.now = Local::now();
-                    if let Some(req) = edit {
+                    if login {
+                        update(&mut state, Msg::LoginEnded(matches!(result, Ok(0))));
+                    } else if let Some(req) = edit {
                         update(&mut state, Msg::Edited(req, matches!(result, Ok(0))));
                     } else {
                         update(&mut state, Msg::ShellEnded(name, result));

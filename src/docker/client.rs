@@ -13,7 +13,7 @@ use std::{
 };
 
 #[derive(Clone)]
-pub struct BollardDocker(pub(super) Docker);
+pub struct BollardDocker(pub(super) Docker, pub(super) PathBuf);
 
 #[derive(Deserialize)]
 struct DockerConfig {
@@ -146,10 +146,28 @@ pub async fn connect(
     Ok((client, info))
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    #[error("{message}")]
+    Permission { path: PathBuf, message: String },
+    #[error("{0}")]
+    Other(String),
+}
+impl From<String> for ConnectError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
 pub async fn connect_with_socket(
     socket: Option<&Path>,
     lang: Lang,
 ) -> Result<(BollardDocker, EngineInfo, Option<PathBuf>), String> {
+    try_connect(socket, lang).await.map_err(|e| e.to_string())
+}
+pub async fn try_connect(
+    socket: Option<&Path>,
+    lang: Lang,
+) -> Result<(BollardDocker, EngineInfo, Option<PathBuf>), ConnectError> {
     let host = std::env::var("DOCKER_HOST").ok();
     let context = std::env::var("DOCKER_CONTEXT").ok();
     let home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
@@ -181,9 +199,12 @@ pub async fn connect_with_socket(
                     let key = Key::StartPermissionMacos;
                     #[cfg(not(target_os = "macos"))]
                     let key = Key::StartPermission;
-                    return Err(trf(lang, key, &[("path", &path)]));
+                    return Err(ConnectError::Permission {
+                        path: candidate.clone(),
+                        message: trf(lang, key, &[("path", &path)]),
+                    });
                 }
-                return Err(failure(e.to_string()));
+                return Err(failure(e.to_string()).into());
             }
         }
     }
@@ -193,7 +214,7 @@ pub async fn connect_with_socket(
             .first()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| "/var/run/docker.sock".into());
-        return Err(trf(lang, Key::StartSocketMissing, &[("path", &primary)]));
+        return Err(trf(lang, Key::StartSocketMissing, &[("path", &primary)]).into());
     };
     let path_str = path.to_string_lossy();
     let client = BollardDocker(
@@ -202,6 +223,7 @@ pub async fn connect_with_socket(
             .negotiate_version()
             .await
             .map_err(|e| failure(e.to_string()))?,
+        path.clone(),
     );
     client.ping().await.map_err(|e| failure(e.to_string()))?;
     let info = client

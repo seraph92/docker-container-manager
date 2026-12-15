@@ -21,6 +21,8 @@ pub const MENU: [(char, u8, Key); 12] = [
 
 #[derive(Default)]
 pub struct Panel {
+    pub login: Option<String>,
+    pub confirm_login: bool,
     pub launcher: Option<usize>,
     pub removal: Option<(ProjectInfo, bool)>,
     pub menu: Option<tree::TreeSel>,
@@ -29,6 +31,7 @@ pub struct Panel {
     pub index: usize,
     pub root: usize,
     pub operation: Option<String>,
+    created_volume: Option<String>,
     pub field: Option<(Key, Edit)>,
     pub pending: Option<(Task, String)>,
     pub status: String,
@@ -45,6 +48,7 @@ impl Panel {
     }
     fn run(&mut self, task: Task) -> Vec<Effect> {
         let Some(kind) = self.kind else { return vec![] };
+        self.login = None;
         self.busy = true;
         self.status.clear();
         vec![Effect::Resource(kind, task)]
@@ -59,8 +63,23 @@ impl AppState {
         match result {
             Ok(ResultData::Rows(rows)) => {
                 p.rows = rows;
-                p.index = 0
+                p.index = p
+                    .created_volume
+                    .take()
+                    .and_then(|name| p.rows.iter().position(|r| r.name == name))
+                    .unwrap_or(0)
             }
+            Ok(ResultData::RegistryDenied(host)) => {
+                p.operation = None;
+                p.status = trf(l, Key::RegistryDenied, &[("host", &host)]);
+                p.login = Some(host);
+            }
+            Ok(ResultData::LocalBuild) => p.status = tr(l, Key::LocalBuild).into(),
+            Ok(ResultData::NoTag) => {
+                p.operation = None;
+                p.status = tr(l, Key::NoTag).into();
+            }
+            Ok(ResultData::NoDigest) => p.status = tr(l, Key::NoDigest).into(),
             Ok(ResultData::Updated(update)) => {
                 p.status = tr(
                     l,
@@ -72,6 +91,19 @@ impl AppState {
                 )
                 .into()
             }
+            Ok(ResultData::InvalidVolume | ResultData::ExistingVolume) => {
+                p.created_volume = None;
+                p.operation = None;
+                p.status = tr(
+                    l,
+                    if matches!(result, Ok(ResultData::InvalidVolume)) {
+                        Key::InvalidVolume
+                    } else {
+                        Key::ExistingVolume
+                    },
+                )
+                .into();
+            }
             Ok(ResultData::Done) => {
                 let name = p.operation.take().unwrap_or_default();
                 self.ops
@@ -80,6 +112,7 @@ impl AppState {
                 return p.run(Task::List);
             }
             Err(e) => {
+                p.created_volume = None;
                 p.status = e.to_string();
                 if let Some(name) = p.operation.take() {
                     self.ops.history(self.now, format!("✖ {name}"))
@@ -90,7 +123,11 @@ impl AppState {
     }
     pub fn tool_mouse(&mut self, g: Gesture) -> Vec<Effect> {
         self.dirty = true;
-        if self.tools.busy || self.tools.field.is_some() || self.tools.pending.is_some() {
+        if self.tools.confirm_login
+            || self.tools.busy
+            || self.tools.field.is_some()
+            || self.tools.pending.is_some()
+        {
             return vec![];
         }
         if self.tools.launcher.is_some() {
@@ -165,12 +202,23 @@ impl AppState {
         if p.busy {
             return vec![];
         }
+        if std::mem::take(&mut p.confirm_login) {
+            if key == Char('y')
+                && let Some(host) = &p.login
+            {
+                return vec![Effect::Login(host.clone())];
+            }
+            return vec![];
+        }
         if p.menu.take().is_some() {
             return vec![];
         }
         if let Some((task, label)) = p.pending.take() {
             match key {
                 Char('y') => {
+                    if let Task::Volume(name) = &task {
+                        p.created_volume = Some(name.clone());
+                    }
                     p.operation = Some(label);
                     return p.run(task);
                 }
@@ -268,6 +316,18 @@ impl AppState {
                                 Task::Pull(value.clone()),
                                 format!("{} {value}", tr(l, prompt)),
                             ))
+                        }
+                        Key::NewVolume => {
+                            if !valid_volume(&value) {
+                                p.status = tr(l, Key::InvalidVolume).into();
+                            } else if p.rows.iter().any(|r| r.name == value) {
+                                p.status = tr(l, Key::ExistingVolume).into();
+                            } else {
+                                p.pending = Some((
+                                    Task::Volume(value.clone()),
+                                    format!("{} {value}", tr(l, prompt)),
+                                ))
+                            }
                         }
                         Key::NewBridge => {
                             p.pending = Some((
@@ -371,11 +431,15 @@ impl AppState {
                     Edit::new(row.map(|r| r.name.clone()).unwrap_or_default()),
                 ))
             }
+            Char('l') if p.login.is_some() => p.confirm_login = true,
             _ if p.hub != 0 => {}
             Char('u') if p.kind == Some(Images) => {
                 if let Some(row) = row {
                     return p.run(Task::Check(row.clone()));
                 }
+            }
+            Char('n') if p.kind == Some(Volumes) => {
+                p.field = Some((Key::NewVolume, Edit::default()))
             }
             Char('n') if p.kind == Some(Networks) => {
                 p.field = Some((Key::NewBridge, Edit::default()))

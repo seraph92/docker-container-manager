@@ -140,3 +140,30 @@ async fn resources_and_project_logs() {
         "{output}"
     );
 }
+
+#[tokio::test]
+#[ignore = "creates and removes a private test volume on the local Docker engine"]
+async fn named_volume_lifecycle() {
+    use resources::{Kind::Volumes, ResultData, Task};
+    let (client, _) = connect(None, Lang::En).await.unwrap();
+    let name = format!(
+        "dcm-test-vol-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_micros()
+    );
+    let create = Task::Volume(name.clone());
+    assert!(matches!(
+        client.resources(Volumes, create.clone()).await.unwrap(),
+        ResultData::Done
+    ));
+    let listed = client.resources(Volumes, Task::List).await;
+    let duplicate = client.resources(Volumes, create).await;
+    client
+        .resources(Volumes, Task::Delete(name.clone()))
+        .await
+        .unwrap();
+    assert!(
+        matches!(listed,Ok(ResultData::Rows(rows)) if rows.iter().any(|r|r.name==name && r.users.is_empty()))
+    );
+    assert!(matches!(duplicate, Ok(ResultData::ExistingVolume)));
+}

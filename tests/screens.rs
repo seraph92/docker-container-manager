@@ -352,3 +352,64 @@ fn remote_menu_without_function_keys() {
         assert!(!s.tools.open());
     }
 }
+
+#[test]
+fn volume_creation_and_registry_login_require_confirmation() {
+    use dcm::{app::Effect, docker::resources::*};
+    use ratatui::crossterm::event::{Event, KeyCode::*, KeyEvent};
+    let key = |code| Msg::Input(Event::Key(KeyEvent::from(code)));
+    let mut s = fixtures::state(Lang::Ko);
+    update(&mut s, key(F(6)));
+    update(
+        &mut s,
+        Msg::Resources(Ok(ResultData::Rows(vec![Row {
+            name: "used".into(),
+            ..Default::default()
+        }]))),
+    );
+    assert!(render(&s, 80, 24).contains("볼륨 생성"));
+    for value in ["bad/dir", "used", "db-store"] {
+        update(&mut s, key(Char('n')));
+        for c in value.chars() {
+            update(&mut s, key(Char(c)));
+        }
+        assert!(update(&mut s, key(Enter)).is_empty());
+        assert_eq!(s.tools.pending.is_some(), value == "db-store");
+    }
+    assert!(
+        matches!(update(&mut s,key(Char('y'))).as_slice(),[Effect::Resource(Kind::Volumes,Task::Volume(name))] if name=="db-store")
+    );
+    assert!(matches!(
+        update(&mut s, Msg::Resources(Ok(ResultData::Done))).as_slice(),
+        [Effect::Resource(Kind::Volumes, Task::List)]
+    ));
+    update(&mut s, Msg::Resources(Ok(ResultData::Rows(vec![]))));
+    update(&mut s, key(F(5)));
+    update(
+        &mut s,
+        Msg::Resources(Ok(ResultData::Rows(vec![Row {
+            name: "test.example/app:1".into(),
+            ..Default::default()
+        }]))),
+    );
+    assert!(matches!(
+        update(&mut s, key(Char('u'))).as_slice(),
+        [Effect::Resource(Kind::Images, Task::Check(_))]
+    ));
+    assert!(
+        update(
+            &mut s,
+            Msg::Resources(Ok(ResultData::RegistryDenied("test.example".into())))
+        )
+        .is_empty()
+    );
+    assert!(render(&s, 80, 24).contains("test.example"));
+    assert!(update(&mut s, key(Char('l'))).is_empty());
+    assert!(update(&mut s, key(Esc)).is_empty());
+    assert!(update(&mut s, key(Char('l'))).is_empty());
+    assert!(
+        matches!(update(&mut s,key(Char('y'))).as_slice(),[Effect::Login(host)] if host=="test.example")
+    );
+    update(&mut s, Msg::LoginEnded(true));
+    assert!(s.tools.login.is_none());
+}

@@ -13,12 +13,21 @@ async fn main() -> anyhow::Result<()> {
         .clone()
         .unwrap_or_else(|| dirs.config_dir().join("dcm/config.toml"));
     let (original, warning) = Config::load(&path);
-    terminal::install_panic_hook();
+
     let config = cli.effective(&original, dirs.home_dir());
+    let lang = config.general.language;
     let (api, engine, resolved_socket) =
-        dcm::docker::client::connect_with_socket(cli.socket.as_deref(), config.general.language)
-            .await
-            .map_err(anyhow::Error::msg)?;
+        match dcm::docker::client::try_connect(cli.socket.as_deref(), lang).await {
+            Ok(connected) => connected,
+            Err(error) => {
+                #[cfg(target_os = "linux")]
+                if let dcm::docker::client::ConnectError::Permission { path, .. } = &error {
+                    offer_docker_group(path, lang, cli.socket.is_some())?;
+                }
+                return Err(error.into());
+            }
+        };
+    terminal::install_panic_hook();
     let file = app::SettingsFile {
         path,
         socket: cli.socket.or(resolved_socket),
@@ -32,4 +41,64 @@ async fn main() -> anyhow::Result<()> {
     };
     app::run(config, warning, file, api, engine).await?;
     Ok(())
+}
+
+// Only the local Docker socket may trigger this prompt. With -g and no -u,
+// sudo retains the caller's UID and performs its own authentication on /dev/tty.
+#[cfg(target_os = "linux")]
+fn offer_docker_group(
+    path: &std::path::Path,
+    lang: dcm::i18n::Lang,
+    explicit_socket: bool,
+) -> std::io::Result<()> {
+    use dcm::i18n::{Key, trf};
+    use std::{
+        io::{self, IsTerminal, Write},
+        os::unix::process::CommandExt,
+    };
+    if !can_offer_group(
+        path,
+        std::env::var_os("SUDO_COMMAND").is_some(),
+        io::stdin().is_terminal() && io::stderr().is_terminal(),
+    ) {
+        return Ok(());
+    }
+    eprint!(
+        "{} ",
+        trf(lang, Key::SudoGroup, &[("path", &path.to_string_lossy())])
+    );
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if !answer.trim().eq_ignore_ascii_case("y") {
+        return Ok(());
+    }
+    let mut cmd = std::process::Command::new("/usr/bin/sudo");
+    cmd.args(["-g", "docker", "--"])
+        .arg(std::env::current_exe()?)
+        .args(std::env::args_os().skip(1));
+    if !explicit_socket {
+        cmd.arg("--socket").arg(path);
+    }
+    Err(cmd.exec())
+}
+
+#[cfg(target_os = "linux")]
+fn can_offer_group(path: &std::path::Path, already_elevated: bool, tty: bool) -> bool {
+    tty && !already_elevated
+        && matches!(
+            path.to_str(),
+            Some("/var/run/docker.sock" | "/run/docker.sock")
+        )
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn sudo_only_for_standard_interactive_socket_once() {
+    use std::path::Path;
+    let standard = Path::new("/var/run/docker.sock");
+    assert!(can_offer_group(standard, false, true));
+    assert!(can_offer_group(Path::new("/run/docker.sock"), false, true));
+    assert!(!can_offer_group(standard, true, true));
+    assert!(!can_offer_group(standard, false, false));
+    assert!(!can_offer_group(Path::new("/tmp/docker.sock"), false, true));
 }

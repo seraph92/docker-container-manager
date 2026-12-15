@@ -131,14 +131,22 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap) {
         let hint = match kind {
             Kind::Networks => t(Key::NetworkKeys),
             Kind::Images => t(Key::ImageKeys),
-            _ => "",
+            Kind::Volumes => t(Key::VolumeKeys),
         };
         f.render_widget(
             Paragraph::new(format!("{}\n{}", t(Key::ResourceKeys), hint)).cyan(),
             hints,
         );
     }
-    let msg = if let Some((project, delete)) = &p.removal {
+    let msg = if p.confirm_login
+        && let Some(host) = &p.login
+    {
+        format!(
+            "{}  {}",
+            trf(s.config.general.language, Key::LoginAsk, &[("host", host)]),
+            t(Key::AcceptTask)
+        )
+    } else if let Some((project, delete)) = &p.removal {
         format!(
             "{} {}
 {}",

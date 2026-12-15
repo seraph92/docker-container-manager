@@ -32,6 +32,21 @@ macro_rules! define_keys {
  }
 }
 define_keys! {
+ LocalBuild => ("Local Compose build. Return to the project and press B to rebuild and deploy.","Compose 로컬 빌드입니다. 목록에서 해당 프로젝트를 선택하고 B로 다시 빌드·배포하세요."),
+
+ SudoGroup => ("Cannot access {path}. Retry this session with Docker group privileges via sudo? [y/N]","{path}에 접근할 수 없습니다. sudo로 이번 세션에 Docker 그룹 권한을 적용할까요? [y/N]"),
+ RegistryDenied => ("Registry access denied ({host}). Press l to log in or check repository access.","레지스트리 접근 거부 ({host}). l 키로 로그인하거나 저장소 접근 권한을 확인하세요."),
+ LoginAsk => ("Run docker login for {host}? Docker may save credentials.","{host}에 docker login을 실행할까요? Docker가 인증 정보를 저장할 수 있습니다."),
+ LoginOk => ("Logged in. Retry u to check or p to pull.","로그인했습니다. u로 다시 확인하거나 p로 받으세요."),
+ LoginFail => ("Docker login failed or was cancelled.","Docker 로그인이 실패했거나 취소됐습니다."),
+ NoTag => ("No repository tag. Select a tagged image.","저장소 태그가 없습니다. 태그가 있는 이미지를 선택하세요."),
+ NoDigest => ("No comparable registry digest for this image.","이 이미지에 비교 가능한 레지스트리 다이제스트가 없습니다."),
+
+ VolumeKeys => ("n create local volume","n 로컬 볼륨 생성"),
+ NewVolume => ("Create local volume","로컬 볼륨 생성"),
+ InvalidVolume => ("Use at least two characters, starting with a letter or digit [A-Za-z0-9_.-]","영문 또는 숫자로 시작하는 두 글자 이상을 입력하세요 [A-Za-z0-9_.-]"),
+ ExistingVolume => ("A volume with this name already exists","같은 이름의 볼륨이 이미 있습니다"),
+
  ActMenu => ("Menu","메뉴"),
  HelpMenu => ("Open menu · Focus list or detail","메뉴 열기 · 목록과 상세 간 이동"),
  MenuEdit => ("Edit Compose and deploy","Compose 편집 및 배포"),
