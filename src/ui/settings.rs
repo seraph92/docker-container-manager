@@ -4,11 +4,25 @@ use ratatui::text::Line;
 
 pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
     let lang = s.config.general.language;
-    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 21);
-    let row = |y| Rect::new(area.x, area.y + y, area.width, 1);
+    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 23);
+    let row = |y: u16| {
+        Rect::new(
+            area.x,
+            area.y + y.min(area.height.saturating_sub(1)),
+            area.width,
+            1,
+        )
+    };
     let values = s.setting_values();
+    let max_rows = area.height.saturating_sub(4) as usize;
+    let skip = index
+        .saturating_sub(max_rows.saturating_sub(1))
+        .min(16usize.saturating_sub(max_rows));
     for (i, &key) in FIELDS.iter().enumerate() {
-        let r = row(i as u16);
+        if i < skip || i >= skip + max_rows {
+            continue;
+        }
+        let r = row((i - skip) as u16);
         let text = Line::from(format!(
             " {} {} ◀ {} ▶",
             if index == i { "▶" } else { " " },
@@ -34,30 +48,33 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
             HitTarget::SettingsArrow(i, 1),
         );
     }
-    let roots_r = row(13);
-    let roots_label = trf(
-        lang,
-        Key::SettingsRoots,
-        &[("n", &s.config.general.stack_roots.len().to_string())],
-    );
-    let roots_text = Line::from(format!(
-        " {} {}   Enter",
-        if index == 13 { "▶" } else { " " },
-        column(&roots_label, 27),
-    ));
-    f.render_widget(
-        if index == 13 {
-            roots_text.reversed()
-        } else {
-            roots_text
-        },
-        roots_r,
-    );
-    hits.register(roots_r, HitTarget::SettingsRow(13));
-    for (i, label) in [(14, Key::SettingsReset), (15, Key::CommonClose)] {
+    if 15 >= skip && 15 < skip + max_rows {
+        let roots_r = row((15 - skip) as u16);
+        let roots_label = trf(
+            lang,
+            Key::SettingsRoots,
+            &[("n", &s.config.general.stack_roots.len().to_string())],
+        );
+        let roots_text = Line::from(format!(
+            " {} {}   Enter",
+            if index == 15 { "▶" } else { " " },
+            column(&roots_label, 27),
+        ));
+        f.render_widget(
+            if index == 15 {
+                roots_text.reversed()
+            } else {
+                roots_text
+            },
+            roots_r,
+        );
+        hits.register(roots_r, HitTarget::SettingsRow(15));
+    }
+    let btn_y = area.y + area.height.saturating_sub(3);
+    for (i, label) in [(16, Key::SettingsReset), (17, Key::CommonClose)] {
         let r = Rect::new(
-            area.x + if i == 14 { 1 } else { area.width - 25 },
-            area.y + 15,
+            area.x + if i == 16 { 1 } else { area.width - 25 },
+            btn_y,
             24,
             1,
         );
@@ -66,13 +83,16 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         hits.register(r, HitTarget::SettingsRow(i));
     }
     if let Some(result) = &s.settings.result {
-        f.render_widget(Line::from(result.as_str()).cyan(), row(17))
+        f.render_widget(
+            Line::from(result.as_str()).cyan(),
+            row(area.height.saturating_sub(2)),
+        )
     }
     f.render_widget(
         Line::from(tr(lang, Key::SettingsHint))
             .centered()
             .dark_gray(),
-        row(18),
+        row(area.height.saturating_sub(1)),
     );
 }
 pub fn help_lines(s: &AppState) -> Vec<Line<'static>> {

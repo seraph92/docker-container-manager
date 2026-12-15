@@ -375,6 +375,8 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
         }
         Msg::Log(msg) => s.receive_logs(msg),
         Msg::Tick => {
+            s.ops
+                .expire_loops(s.now, s.config.alerts.restart_loop_window_secs);
             if !s.logs.active && s.logs.retain > 0 {
                 s.logs.retain -= 1;
                 if s.logs.retain == 0 {
@@ -467,8 +469,20 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             }
         }
         Msg::Docker(e) => {
-            if let Some(text) = s.ops.alert(e, s.config.general.language, s.now) {
-                s.notify(text, 8)
+            let cid = match &e {
+                DockerEvent::ContainerOom { id, .. }
+                | DockerEvent::ContainerDied { id, .. }
+                | DockerEvent::HealthChanged { id, .. }
+                | DockerEvent::ContainerChanged { id, .. } => id.as_str(),
+            };
+            let project = s
+                .tree
+                .items
+                .get(cid)
+                .and_then(|c| c.compose.as_ref().map(|m| m.project.clone()));
+            if let Some(alert) = s.ops.alert(e, project, s.now, &s.config.alerts) {
+                let text = operations::format_alert(&alert, s.config.general.language);
+                s.notify(text, 8);
             }
         }
         Msg::Job(msg) => return s.job_msg(msg),

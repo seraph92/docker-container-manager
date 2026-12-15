@@ -134,20 +134,38 @@ pub(super) fn stats(s: &AppState, row: &TreeSel, width: usize) -> Vec<Line<'stat
         Line::from(label).bold(),
         Line::from(graph(&memory, width)).green(),
     ]);
+    let rate_line = |key, rin: Option<f64>, rout: Option<f64>, tin: u64, tout: u64| {
+        let fmt = |v: Option<f64>| v.map_or_else(|| "-".into(), |r| fmt_bytes(r as u64));
+        Line::from(trf(
+            l,
+            key,
+            &[
+                ("rin", &fmt(rin)),
+                ("rout", &fmt(rout)),
+                ("tin", &fmt_bytes(tin)),
+                ("tout", &fmt_bytes(tout)),
+            ],
+        ))
+    };
     match row {
         TreeSel::Container(id) => {
-            let h = t.stats[id].latest;
-            for (key, a, b) in [
-                (Key::StatsNet, h.net_rx, h.net_tx),
-                (Key::StatsBlock, h.blk_read, h.blk_write),
-            ] {
-                lines.push(Line::from(format!(
-                    "{}  {} / {}",
-                    tr(l, key),
-                    fmt_bytes(a),
-                    fmt_bytes(b)
-                )))
-            }
+            let entry = &t.stats[id];
+            let h = entry.latest;
+            let r = entry.rate;
+            lines.push(rate_line(
+                Key::StatsNetRate,
+                r.map(|v| v.net_rx),
+                r.map(|v| v.net_tx),
+                h.net_rx,
+                h.net_tx,
+            ));
+            lines.push(rate_line(
+                Key::StatsBlockRate,
+                r.map(|v| v.blk_read),
+                r.map(|v| v.blk_write),
+                h.blk_read,
+                h.blk_write,
+            ));
             lines.push(Line::from(format!(
                 "{}  {}",
                 tr(l, Key::StatsPids),
@@ -155,6 +173,36 @@ pub(super) fn stats(s: &AppState, row: &TreeSel, width: usize) -> Vec<Line<'stat
             )))
         }
         TreeSel::Project(_) => {
+            let mut has_rate = false;
+            let (mut nr, mut nt, mut br, mut bw) = (0.0, 0.0, 0.0, 0.0);
+            let (mut tnr, mut tnt, mut tbr, mut tbw) = (0u64, 0u64, 0u64, 0u64);
+            for h in ids.iter().filter_map(|id| t.stats.get(id)) {
+                tnr += h.latest.net_rx;
+                tnt += h.latest.net_tx;
+                tbr += h.latest.blk_read;
+                tbw += h.latest.blk_write;
+                if let Some(r) = h.rate {
+                    has_rate = true;
+                    nr += r.net_rx;
+                    nt += r.net_tx;
+                    br += r.blk_read;
+                    bw += r.blk_write;
+                }
+            }
+            lines.push(rate_line(
+                Key::StatsNetRate,
+                has_rate.then_some(nr),
+                has_rate.then_some(nt),
+                tnr,
+                tnt,
+            ));
+            lines.push(rate_line(
+                Key::StatsBlockRate,
+                has_rate.then_some(br),
+                has_rate.then_some(bw),
+                tbr,
+                tbw,
+            ));
             for id in ids {
                 let (cpu, mem) = values(
                     t.stats

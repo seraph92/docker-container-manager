@@ -9,7 +9,7 @@ pub struct Settings {
     pub config_path: PathBuf,
     pub log_path: PathBuf,
 }
-pub const FIELDS: [Key; 13] = [
+pub const FIELDS: [Key; 15] = [
     Key::SettingsLanguage,
     Key::SettingsMouse,
     Key::SettingsRefresh,
@@ -23,6 +23,8 @@ pub const FIELDS: [Key; 13] = [
     Key::SettingsPassTerm,
     Key::SettingsMask,
     Key::SettingsOneoff,
+    Key::SettingsLoopCount,
+    Key::SettingsLoopWindow,
 ];
 fn cycle<T: Eq + Clone>(current: &T, items: &[T], delta: isize) -> T {
     let index = items.iter().position(|v| v == current).unwrap_or_default();
@@ -74,23 +76,33 @@ impl AppState {
             flag(c.shell.pass_term),
             flag(c.security.mask_env),
             flag(c.ui.show_oneoff),
+            if c.alerts.restart_loop_count == 0 {
+                tr(lang, Key::ValueOff).into()
+            } else {
+                trf(
+                    lang,
+                    Key::ValueTimes,
+                    &[("n", &c.alerts.restart_loop_count.to_string())],
+                )
+            },
+            format!("{} s", c.alerts.restart_loop_window_secs),
         ]
     }
     pub fn settings_key(&mut self, index: usize, code: KeyCode) -> Vec<Effect> {
         use KeyCode::*;
         match code {
-            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 16)),
-            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 15) % 16)),
+            Char('j') | Down | Tab => self.modal = Some(Modal::Settings((index + 1) % 18)),
+            Char('k') | Up | BackTab => self.modal = Some(Modal::Settings((index + 17) % 18)),
             Char('h' | 'l' | ' ') | Left | Right | Enter => {
-                if index == 15 {
+                if index == 17 {
                     self.modal = None;
                     return vec![];
                 }
-                if index == 14 {
+                if index == 16 {
                     self.modal = Some(Modal::Reset(true));
                     return vec![];
                 }
-                if index == 13 {
+                if index == 15 {
                     self.modal = Some(Modal::Roots {
                         index: 0,
                         add: None,
@@ -165,7 +177,15 @@ impl AppState {
                 self.detail.reveal = false
             }
             12 => c.ui.show_oneoff = !c.ui.show_oneoff,
+            13 => {
+                c.alerts.restart_loop_count =
+                    cycle(&c.alerts.restart_loop_count, &[0, 3, 5, 10], delta)
+            }
             14 => {
+                c.alerts.restart_loop_window_secs =
+                    cycle(&c.alerts.restart_loop_window_secs, &[60, 300, 600], delta)
+            }
+            16 => {
                 *c = Config::default();
                 self.mouse_changed = true;
                 self.settings.lang_changed = true;
@@ -178,19 +198,19 @@ impl AppState {
             _ => return vec![],
         }
         let mut fx = vec![];
-        if matches!(index, 1 | 14) {
+        if matches!(index, 1 | 16) {
             fx.push(Effect::Capture(c.general.mouse))
         }
-        if matches!(index, 2 | 14) {
+        if matches!(index, 2 | 16) {
             fx.push(Effect::Resync(c.refresh.resync_interval_secs as u64))
         }
-        if matches!(index, 3 | 14) {
+        if matches!(index, 3 | 16) {
             if !c.refresh.stats_enabled {
                 self.tree.stats.clear()
             }
             fx.push(Effect::Stats(StatsCmd::SetEnabled(c.refresh.stats_enabled)))
         }
-        if index == 14 {
+        if index == 16 {
             fx.push(Effect::Roots(c.general.stack_roots.clone()));
         }
         self.tree.rebuild(c, self.tree.index());
@@ -214,6 +234,6 @@ fn cycles() {
     assert_eq!(s.setting_values().len(), FIELDS.len());
     s.change(0, 1);
     assert_eq!(s.setting_values()[0], "한국어");
-    s.change(14, 1);
+    s.change(16, 1);
     assert_eq!(s.config, Config::default())
 }

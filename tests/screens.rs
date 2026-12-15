@@ -536,3 +536,53 @@ fn history_modal_alerts_filter() {
         insta::assert_snapshot!(format!("history_alerts_{lang:?}_80"), render(&s, 80, 24));
     }
 }
+
+#[test]
+fn list_image_col_loop_badge_and_stats_rate() {
+    use chrono::{Local, TimeZone};
+    use dcm::{app::detail::Tab, docker::stats};
+    let now = Local.with_ymd_and_hms(2026, 12, 15, 10, 0, 0).unwrap();
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        s.tree.items.get_mut("web01").unwrap().image = "ghcr.io/org/demo-web:1.2.3".into();
+        for i in 0..3 {
+            s.ops.alert(
+                DockerEvent::ContainerDied {
+                    id: "web01".into(),
+                    name: "demo-web".into(),
+                    exit_code: Some(1),
+                },
+                Some("demo".into()),
+                now + chrono::Duration::seconds(i * 10),
+                &s.config.alerts,
+            );
+        }
+        s.tree.select(1);
+        s.detail.tab = Tab::Stats;
+        s.tree.stats.insert(
+            "web01".into(),
+            stats::StatsHistory {
+                latest: stats::StatsSample {
+                    cpu_pct: 12.5,
+                    mem_used: 128 << 20,
+                    mem_limit: 1024 << 20,
+                    mem_pct: 12.5,
+                    net_rx: 2 << 20,
+                    net_tx: 1 << 20,
+                    blk_read: 4 << 20,
+                    blk_write: 512 << 10,
+                    pids: Some(16),
+                },
+                rate: Some(stats::IoRate {
+                    net_rx: 2048.0,
+                    net_tx: 1024.0,
+                    blk_read: 4096.0,
+                    blk_write: 512.0,
+                }),
+                cpu: vec![10.0, 12.5].into(),
+                mem: vec![128 << 20; 2].into(),
+            },
+        );
+        insta::assert_snapshot!(format!("wide160_stats_{lang:?}"), render(&s, 160, 40));
+    }
+}

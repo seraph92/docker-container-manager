@@ -117,9 +117,37 @@ pub fn compute(raw: &RawStats, host_ncpu: u32) -> StatsSample {
     }
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct IoRate {
+    pub net_rx: f64,
+    pub net_tx: f64,
+    pub blk_read: f64,
+    pub blk_write: f64,
+}
+
+pub fn io_rate(prev: &StatsSample, cur: &StatsSample, dt_secs: f64) -> Option<IoRate> {
+    if dt_secs < 0.2 {
+        return None;
+    }
+    if cur.net_rx < prev.net_rx
+        || cur.net_tx < prev.net_tx
+        || cur.blk_read < prev.blk_read
+        || cur.blk_write < prev.blk_write
+    {
+        return None;
+    }
+    Some(IoRate {
+        net_rx: (cur.net_rx - prev.net_rx) as f64 / dt_secs,
+        net_tx: (cur.net_tx - prev.net_tx) as f64 / dt_secs,
+        blk_read: (cur.blk_read - prev.blk_read) as f64 / dt_secs,
+        blk_write: (cur.blk_write - prev.blk_write) as f64 / dt_secs,
+    })
+}
+
 #[derive(Default, Clone, Debug)]
 pub struct StatsHistory {
     pub latest: StatsSample,
+    pub rate: Option<IoRate>,
     pub cpu: VecDeque<f64>,
     pub mem: VecDeque<u64>,
 }
@@ -127,6 +155,7 @@ pub type Snapshot = HashMap<String, StatsHistory>;
 #[derive(Default)]
 pub struct StatsStore {
     by_id: Mutex<Snapshot>,
+    prev: Mutex<HashMap<String, (StatsSample, std::time::Instant)>>,
     version: AtomicU64,
 }
 impl StatsStore {
@@ -145,9 +174,19 @@ impl StatsStore {
     }
     fn push(&self, id: &str, raw: RawStats, cores: u32) {
         let sample = compute(&raw, cores);
+        let now = std::time::Instant::now();
+        let rate = {
+            let mut prev = self.prev.lock().unwrap_or_else(|e| e.into_inner());
+            let r = prev.get(id).and_then(|(p, t)| {
+                io_rate(p, &sample, now.saturating_duration_since(*t).as_secs_f64())
+            });
+            prev.insert(id.to_owned(), (sample, now));
+            r
+        };
         self.change(|data| {
             let entry = data.entry(id.to_owned()).or_default();
             entry.latest = sample;
+            entry.rate = rate;
             if raw.presystem.unwrap_or_default() > 0 {
                 if entry.cpu.len() >= 120 {
                     entry.cpu.pop_front();
@@ -194,6 +233,11 @@ pub async fn supervise<D: DockerApi>(
                 let _ = task.await;
             }
             store.change(|map| map.retain(|id, _| enabled && running.contains(id)));
+            store
+                .prev
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|id, _| enabled && running.contains(id));
         }
         if enabled {
             for id in &running {
@@ -264,6 +308,31 @@ mod tests {
         assert_eq!(store.snapshot(&mut v).unwrap()["id"].cpu.len(), 120);
         assert!(store.snapshot(&mut v).is_none());
     }
+    #[test]
+    fn io_rate_cases() {
+        let a = StatsSample {
+            net_rx: 1000,
+            net_tx: 2000,
+            blk_read: 4000,
+            blk_write: 8000,
+            ..Default::default()
+        };
+        let b = StatsSample {
+            net_rx: 3000,
+            net_tx: 6000,
+            blk_read: 5000,
+            blk_write: 10000,
+            ..Default::default()
+        };
+        assert_eq!(io_rate(&a, &b, 0.1), None);
+        assert_eq!(io_rate(&b, &a, 1.0), None);
+        let r = io_rate(&a, &b, 2.0).unwrap();
+        assert_eq!(r.net_rx, 1000.0);
+        assert_eq!(r.net_tx, 2000.0);
+        assert_eq!(r.blk_read, 500.0);
+        assert_eq!(r.blk_write, 1000.0);
+    }
+
     #[test]
     fn cpu_and_cache() {
         let mut raw = RawStats {

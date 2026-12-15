@@ -16,6 +16,7 @@ pub struct Config {
     pub shell: Shell,
     pub security: Security,
     pub ui: Ui,
+    pub alerts: Alerts,
 }
 
 macro_rules! section {
@@ -55,6 +56,11 @@ section!(Ui {
     show_oneoff: bool = true,
     sort: String = "name".into()
 });
+section!(Alerts {
+    restart_loop_count: i64 = 3,
+    restart_loop_window_secs: i64 = 300,
+    command: Vec<String> = vec![]
+});
 
 pub fn valid_candidate(s: &str) -> bool {
     !s.is_empty()
@@ -90,6 +96,8 @@ fn parse(text: &str) -> Result<(Config, Vec<&'static str>), toml::de::Error> {
     c.refresh.resync_interval_secs = nearest(c.refresh.resync_interval_secs, &[5, 10, 30, 60]);
     c.logs.tail_lines = nearest(c.logs.tail_lines, &[100, 500, 1000, 5000]);
     c.logs.buffer_lines = nearest(c.logs.buffer_lines, &[5000, 10000, 50000]);
+    c.alerts.restart_loop_count = nearest(c.alerts.restart_loop_count, &[0, 3, 5, 10]);
+    c.alerts.restart_loop_window_secs = nearest(c.alerts.restart_loop_window_secs, &[60, 300, 600]);
     if !matches!(c.logs.ansi.as_str(), "render" | "strip") {
         c.logs.ansi = Logs::default().ansi
     }
@@ -117,6 +125,12 @@ fn parse(text: &str) -> Result<(Config, Vec<&'static str>), toml::de::Error> {
     }
     if old.shell.candidates != c.shell.candidates {
         adjusted.push("shell.candidates");
+    }
+    if old.alerts.restart_loop_count != c.alerts.restart_loop_count {
+        adjusted.push("alerts.restart_loop_count");
+    }
+    if old.alerts.restart_loop_window_secs != c.alerts.restart_loop_window_secs {
+        adjusted.push("alerts.restart_loop_window_secs");
     }
     Ok((c, adjusted))
 }

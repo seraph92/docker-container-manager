@@ -1,7 +1,65 @@
 use super::{tree::TreeSel, *};
 use crate::jobs::{Job, JobMsg, Op, Request, Status};
 use chrono::{DateTime, Local};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertKind {
+    Oom,
+    Died,
+    Unhealthy,
+    Recovered,
+    RestartLoop,
+}
+
+impl AlertKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Oom => "oom",
+            Self::Died => "died",
+            Self::Unhealthy => "unhealthy",
+            Self::Recovered => "recovered",
+            Self::RestartLoop => "restart_loop",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub kind: AlertKind,
+    pub id: ContainerId,
+    pub name: String,
+    pub project: Option<String>,
+    pub exit_code: Option<i64>,
+    pub count: Option<usize>,
+    pub window_secs: i64,
+}
+
+pub fn format_alert(alert: &Alert, lang: crate::i18n::Lang) -> String {
+    let (symbol, key) = match alert.kind {
+        AlertKind::Oom => ("⚠", Key::AlertOom),
+        AlertKind::Died => ("⚠", Key::AlertDied),
+        AlertKind::Unhealthy => ("⚠", Key::AlertUnhealthy),
+        AlertKind::Recovered => ("ℹ", Key::AlertRecovered),
+        AlertKind::RestartLoop => ("⚠", Key::AlertRestartLoop),
+    };
+    let code = alert.exit_code.map_or("?".into(), |v| v.to_string());
+    let n = alert.count.unwrap_or_default().to_string();
+    let min = (alert.window_secs / 60).max(1).to_string();
+    format!(
+        "{symbol} {}",
+        trf(
+            lang,
+            key,
+            &[
+                ("name", &alert.name),
+                ("code", &code),
+                ("n", &n),
+                ("min", &min),
+            ]
+        )
+    )
+}
 
 pub enum Modal {
     Settings(usize),
@@ -52,8 +110,31 @@ pub struct Operations {
     expected: HashMap<String, i64>,
     alerts: HashMap<(String, &'static str), i64>,
     health: HashMap<String, Health>,
+    deaths: HashMap<ContainerId, VecDeque<i64>>,
+    looping: HashSet<ContainerId>,
 }
 impl Operations {
+    pub fn loop_count(&self, id: &str) -> Option<usize> {
+        self.looping
+            .contains(id)
+            .then(|| self.deaths.get(id).map_or(0, VecDeque::len))
+    }
+    pub fn expire_loops(&mut self, now: DateTime<Local>, window_secs: i64) {
+        let stamp = now.timestamp();
+        let mut expired = Vec::new();
+        for (id, times) in &mut self.deaths {
+            while times.front().is_some_and(|&t| stamp - t >= window_secs) {
+                times.pop_front();
+            }
+            if times.is_empty() {
+                expired.push(id.clone());
+            }
+        }
+        for id in expired {
+            self.deaths.remove(&id);
+            self.looping.remove(&id);
+        }
+    }
     pub fn history(
         &mut self,
         now: DateTime<Local>,
@@ -73,6 +154,9 @@ impl Operations {
         ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][self.frame % 10]
     }
     pub fn observe(&mut self, items: &[ContainerInfo]) {
+        let existing: HashSet<&str> = items.iter().map(|c| c.id.as_str()).collect();
+        self.deaths.retain(|id, _| existing.contains(id.as_str()));
+        self.looping.retain(|id| existing.contains(id.as_str()));
         self.health = items
             .iter()
             .filter(|c| c.health != Health::None)
@@ -82,54 +166,95 @@ impl Operations {
     pub fn alert(
         &mut self,
         event: DockerEvent,
-        lang: crate::i18n::Lang,
+        project: Option<String>,
         now: DateTime<Local>,
-    ) -> Option<String> {
+        cfg: &crate::config::Alerts,
+    ) -> Option<Alert> {
         use DockerEvent::*;
         let stamp = now.timestamp();
         self.expected.retain(|_, t| stamp - *t < 60);
         self.alerts.retain(|_, t| stamp - *t < 30);
-        let (id, name, key, code) = match event {
-            ContainerOom { id, name } => (id, name, Key::AlertOom, None),
+        let (kind, id, name, key, code) = match event {
+            ContainerOom { id, name } => (AlertKind::Oom, id, name, Key::AlertOom, None),
             ContainerDied {
                 id,
                 name,
                 exit_code,
-            } if self.expected.remove(&id).is_none() => (id, name, Key::AlertDied, exit_code),
+            } if self.expected.remove(&id).is_none() => {
+                if cfg.restart_loop_count > 0 {
+                    let times = self.deaths.entry(id.clone()).or_default();
+                    times.push_back(stamp);
+                    while times
+                        .front()
+                        .is_some_and(|&t| stamp - t >= cfg.restart_loop_window_secs)
+                    {
+                        times.pop_front();
+                    }
+                    let count = times.len();
+                    if count >= cfg.restart_loop_count as usize {
+                        if self.looping.insert(id.clone()) {
+                            let min = (cfg.restart_loop_window_secs / 60).max(1);
+                            self.history(
+                                now,
+                                crate::history::Kind::Alert,
+                                Key::AlertRestartLoop,
+                                vec![
+                                    ("name".into(), name.clone()),
+                                    ("n".into(), count.to_string()),
+                                    ("min".into(), min.to_string()),
+                                ],
+                            );
+                            self.unseen += 1;
+                            return Some(Alert {
+                                kind: AlertKind::RestartLoop,
+                                id,
+                                name,
+                                project,
+                                exit_code,
+                                count: Some(count),
+                                window_secs: cfg.restart_loop_window_secs,
+                            });
+                        }
+                        return None;
+                    }
+                }
+                (AlertKind::Died, id, name, Key::AlertDied, exit_code)
+            }
             HealthChanged { id, name, health } => {
                 let old = self.health.insert(id.clone(), health);
                 match health {
-                    Health::Unhealthy => (id, name, Key::AlertUnhealthy, None),
+                    Health::Unhealthy => {
+                        (AlertKind::Unhealthy, id, name, Key::AlertUnhealthy, None)
+                    }
                     Health::Healthy if old == Some(Health::Unhealthy) => {
-                        (id, name, Key::AlertRecovered, None)
+                        (AlertKind::Recovered, id, name, Key::AlertRecovered, None)
                     }
                     _ => return None,
                 }
             }
             _ => return None,
         };
-        let symbol = if matches!(key, Key::AlertRecovered) {
-            "ℹ"
-        } else {
-            "⚠"
-        };
         let code_str = code.map_or("?".into(), |v| v.to_string());
-        let text = format!(
-            "{symbol} {}",
-            trf(lang, key, &[("name", &name), ("code", &code_str)])
-        );
         self.history(
             now,
             crate::history::Kind::Alert,
             key,
-            vec![("name".into(), name), ("code".into(), code_str)],
+            vec![("name".into(), name.clone()), ("code".into(), code_str)],
         );
         self.unseen += 1;
         if let std::collections::hash_map::Entry::Vacant(entry) =
-            self.alerts.entry((id, crate::i18n::en::get(key)))
+            self.alerts.entry((id.clone(), crate::i18n::en::get(key)))
         {
             entry.insert(stamp);
-            Some(text)
+            Some(Alert {
+                kind,
+                id,
+                name,
+                project,
+                exit_code: code,
+                count: None,
+                window_secs: cfg.restart_loop_window_secs,
+            })
         } else {
             None
         }
@@ -448,7 +573,7 @@ impl AppState {
                 Tab | Left | Right => *cancel = !*cancel,
                 Char('n') => return vec![],
                 Enter if *cancel => return vec![],
-                Enter | Char('y') => return self.change(14, 1),
+                Enter | Char('y') => return self.change(16, 1),
                 _ => {}
             },
             Modal::Help(offset) => match code {
@@ -614,6 +739,11 @@ mod tests {
     #[test]
     fn alerts() {
         let mut ops = Operations::default();
+        let cfg = crate::config::Alerts {
+            restart_loop_count: 0,
+            restart_loop_window_secs: 300,
+            command: vec![],
+        };
         let now = DateTime::UNIX_EPOCH.with_timezone(&Local);
         let die = || DockerEvent::ContainerDied {
             id: "a".into(),
@@ -621,11 +751,7 @@ mod tests {
             exit_code: Some(2),
         };
         let alert = |ops: &mut Operations, seconds| {
-            ops.alert(
-                die(),
-                crate::i18n::Lang::En,
-                now + chrono::Duration::seconds(seconds),
-            )
+            ops.alert(die(), None, now + chrono::Duration::seconds(seconds), &cfg)
         };
         ops.expected.insert("a".into(), 0);
         assert!(alert(&mut ops, 59).is_none());
@@ -634,5 +760,54 @@ mod tests {
         assert!(alert(&mut ops, 89).is_none());
         assert!(alert(&mut ops, 90).is_some());
         assert_eq!(ops.history.len(), 3)
+    }
+
+    #[test]
+    fn restart_loop_detection() {
+        let mut ops = Operations::default();
+        let cfg = crate::config::Alerts {
+            restart_loop_count: 3,
+            restart_loop_window_secs: 300,
+            command: vec![],
+        };
+        let now = DateTime::UNIX_EPOCH.with_timezone(&Local);
+        let die = || DockerEvent::ContainerDied {
+            id: "c1".into(),
+            name: "crasher".into(),
+            exit_code: Some(1),
+        };
+        // Expected stop is ignored
+        ops.expected.insert("c1".into(), 0);
+        assert!(
+            ops.alert(die(), None, now + chrono::Duration::seconds(1), &cfg)
+                .is_none()
+        );
+        assert_eq!(ops.loop_count("c1"), None);
+
+        // 1st and 2nd unexpected dies -> individual Died alerts
+        let a1 = ops.alert(die(), None, now + chrono::Duration::seconds(10), &cfg);
+        assert_eq!(a1.map(|a| a.kind), Some(AlertKind::Died));
+        let a2 = ops.alert(die(), None, now + chrono::Duration::seconds(50), &cfg);
+        assert_eq!(a2.map(|a| a.kind), Some(AlertKind::Died));
+        assert_eq!(ops.loop_count("c1"), None);
+
+        // 3rd die -> RestartLoop alert
+        let a3 = ops.alert(die(), None, now + chrono::Duration::seconds(100), &cfg);
+        assert_eq!(a3.as_ref().map(|a| a.kind), Some(AlertKind::RestartLoop));
+        assert_eq!(a3.and_then(|a| a.count), Some(3));
+        assert_eq!(ops.loop_count("c1"), Some(3));
+
+        // 4th die while looping -> suppressed (no alert, no history)
+        let hist_before = ops.history.len();
+        assert!(
+            ops.alert(die(), None, now + chrono::Duration::seconds(150), &cfg)
+                .is_none()
+        );
+        assert_eq!(ops.history.len(), hist_before);
+        assert_eq!(ops.loop_count("c1"), Some(4));
+
+        // After window elapses without new dies -> cleared
+        ops.expire_loops(now + chrono::Duration::seconds(460), 300);
+        assert_eq!(ops.loop_count("c1"), None);
     }
 }

@@ -24,7 +24,7 @@ impl AppState {
                     match (self.modal.as_mut(), target) {
                         (Some(Modal::Settings(index)), SettingsRow(i)) => {
                             *index = i;
-                            if i >= 13 {
+                            if i >= 15 {
                                 return self.modal_key(KeyCode::Enter);
                             }
                         }
@@ -90,7 +90,7 @@ impl AppState {
                     if target != ModalBackdrop {
                         match m {
                             Modal::Settings(index) => {
-                                *index = index.saturating_add_signed(n).min(15)
+                                *index = index.saturating_add_signed(n).min(17)
                             }
                             Modal::Help(offset) => {
                                 *offset = offset.saturating_add_signed(n).min(24)
