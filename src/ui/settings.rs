@@ -4,7 +4,7 @@ use ratatui::text::Line;
 
 pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
     let lang = s.config.general.language;
-    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 23);
+    let area = modal::popup(f, hits, tr(lang, Key::SettingsTitle), 76, 24);
     let row = |y: u16| {
         Rect::new(
             area.x,
@@ -14,7 +14,7 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         )
     };
     let values = s.setting_values();
-    let max_rows = area.height.saturating_sub(4) as usize;
+    let max_rows = area.height.saturating_sub(5) as usize;
     let skip = index
         .saturating_sub(max_rows.saturating_sub(1))
         .min(16usize.saturating_sub(max_rows));
@@ -70,6 +70,22 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, index: usize) {
         );
         hits.register(roots_r, HitTarget::SettingsRow(15));
     }
+    let hook_val = tr(
+        lang,
+        if s.config.alerts.command.is_empty() {
+            Key::ValueUnset
+        } else {
+            Key::ValueSet
+        },
+    );
+    f.render_widget(
+        Line::from(format!(
+            "   {}   {hook_val}",
+            column(tr(lang, Key::SettingsHook), 27)
+        ))
+        .dark_gray(),
+        row(area.height.saturating_sub(4)),
+    );
     let btn_y = area.y + area.height.saturating_sub(3);
     for (i, label) in [(16, Key::SettingsReset), (17, Key::CommonClose)] {
         let r = Rect::new(

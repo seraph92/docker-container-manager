@@ -61,6 +61,24 @@ pub fn format_alert(alert: &Alert, lang: crate::i18n::Lang) -> String {
     )
 }
 
+pub fn hook_env(alert: &Alert, lang: crate::i18n::Lang) -> Vec<(&'static str, String)> {
+    vec![
+        ("DCM_EVENT", alert.kind.as_str().to_owned()),
+        ("DCM_CONTAINER", alert.name.clone()),
+        ("DCM_CONTAINER_ID", alert.id.clone()),
+        ("DCM_PROJECT", alert.project.clone().unwrap_or_default()),
+        (
+            "DCM_EXIT_CODE",
+            alert.exit_code.map_or_else(String::new, |v| v.to_string()),
+        ),
+        (
+            "DCM_COUNT",
+            alert.count.map_or_else(String::new, |v| v.to_string()),
+        ),
+        ("DCM_MESSAGE", format_alert(alert, lang)),
+    ]
+}
+
 pub enum Modal {
     Settings(usize),
     Reset(bool),
@@ -809,5 +827,40 @@ mod tests {
         // After window elapses without new dies -> cleared
         ops.expire_loops(now + chrono::Duration::seconds(460), 300);
         assert_eq!(ops.loop_count("c1"), None);
+    }
+
+    #[test]
+    fn hook_env_and_throttle() {
+        let alert = Alert {
+            kind: AlertKind::RestartLoop,
+            id: "cid123".into(),
+            name: "web".into(),
+            project: Some("demo".into()),
+            exit_code: Some(137),
+            count: Some(3),
+            window_secs: 300,
+        };
+        let envs = hook_env(&alert, crate::i18n::Lang::En);
+        let map: HashMap<_, _> = envs.into_iter().collect();
+        assert_eq!(map["DCM_EVENT"], "restart_loop");
+        assert_eq!(map["DCM_CONTAINER"], "web");
+        assert_eq!(map["DCM_CONTAINER_ID"], "cid123");
+        assert_eq!(map["DCM_PROJECT"], "demo");
+        assert_eq!(map["DCM_EXIT_CODE"], "137");
+        assert_eq!(map["DCM_COUNT"], "3");
+        assert!(map["DCM_MESSAGE"].contains("web"));
+
+        let mut s = AppState::default();
+        let now = DateTime::UNIX_EPOCH.with_timezone(&Local);
+        s.now = now;
+        update(&mut s, Msg::HookFailed("exit 1".into()));
+        assert!(s.toast.is_some());
+        s.toast = None;
+        s.now = now + chrono::Duration::seconds(59);
+        update(&mut s, Msg::HookFailed("exit 1".into()));
+        assert!(s.toast.is_none());
+        s.now = now + chrono::Duration::seconds(60);
+        update(&mut s, Msg::HookFailed("exit 1".into()));
+        assert!(s.toast.is_some());
     }
 }

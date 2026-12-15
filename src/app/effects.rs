@@ -15,8 +15,11 @@ use std::{
     io::{self, Stdout},
     mem::Discriminant,
     path::PathBuf,
+    process::Stdio,
+    sync::Arc,
     time::Duration,
 };
+use tokio::{process::Command, sync::Semaphore};
 
 const SUSPEND_QUEUE: usize = 4096;
 
@@ -94,10 +97,53 @@ pub(super) struct Runtime {
     pub jobs: HashMap<u64, JoinHandle<()>>,
     pub detail_task: Option<JoinHandle<()>>,
     pub log_task: Option<JoinHandle<()>>,
+    pub hooks: Arc<Semaphore>,
     pub history: history::Writer,
     pub input: InputHandle,
     pub guard: Option<TerminalGuard>,
     pub terminal: Terminal<CrosstermBackend<Stdout>>,
+}
+
+pub(super) fn run_hook(
+    argv: Vec<String>,
+    envs: Vec<(&'static str, String)>,
+    sem: Arc<Semaphore>,
+    timeout: Duration,
+    tx: mpsc::Sender<Msg>,
+) {
+    if argv.is_empty() {
+        return;
+    }
+    let Ok(permit) = sem.try_acquire_owned() else {
+        tracing::warn!("alert hook concurrency limit reached, dropping");
+        return;
+    };
+    tokio::spawn(async move {
+        let _permit = permit;
+        let mut cmd = Command::new(&argv[0]);
+        cmd.args(&argv[1..])
+            .envs(envs)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let outcome = time::timeout(timeout, cmd.status()).await;
+        match outcome {
+            Ok(Ok(status)) if status.success() => {}
+            Ok(Ok(status)) => {
+                tracing::warn!(status = %status, "alert hook failed");
+                let _ = tx.send(Msg::HookFailed(status.to_string())).await;
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(kind = ?e.kind(), "alert hook failed to start");
+                let _ = tx.send(Msg::HookFailed(e.to_string())).await;
+            }
+            Err(_) => {
+                tracing::warn!("alert hook timed out");
+                let _ = tx.send(Msg::HookFailed("timed out".into())).await;
+            }
+        }
+    });
 }
 
 pub(super) fn spawn_unregister<F>(
@@ -176,6 +222,17 @@ impl Runtime {
     ) -> io::Result<Flow> {
         match effect {
             Effect::Exit => return Ok(Flow::Exit),
+            Effect::Hook(alert) => {
+                let argv = state.config.alerts.command.clone();
+                let envs = super::operations::hook_env(&alert, state.config.general.language);
+                run_hook(
+                    argv,
+                    envs,
+                    self.hooks.clone(),
+                    Duration::from_secs(10),
+                    self.tx.clone(),
+                );
+            }
             Effect::Unregister(project, delete) => {
                 let roots = state.config.general.stack_roots.clone();
                 spawn_unregister(
@@ -561,5 +618,69 @@ mod tests {
             }
             _ => panic!("expected latest Inventory"),
         }
+    }
+
+    #[tokio::test]
+    async fn hook_script_receives_env_and_enforces_timeout() {
+        use super::super::operations::{Alert, AlertKind, hook_env};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let out_file = dir.path().join("env.txt");
+        let script = dir.path().join("hook.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nenv > '{}'\n", out_file.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let alert = Alert {
+            kind: AlertKind::Oom,
+            id: "cid99".into(),
+            name: "api".into(),
+            project: Some("webapp".into()),
+            exit_code: None,
+            count: None,
+            window_secs: 300,
+        };
+        let (tx, mut rx) = mpsc::channel(4);
+        let sem = Arc::new(Semaphore::new(4));
+        run_hook(
+            vec![script.to_string_lossy().into_owned()],
+            hook_env(&alert, Lang::En),
+            sem.clone(),
+            Duration::from_secs(5),
+            tx.clone(),
+        );
+        for _ in 0..40 {
+            if out_file.exists() && std::fs::metadata(&out_file).unwrap().len() > 0 {
+                break;
+            }
+            time::sleep(Duration::from_millis(25)).await;
+        }
+        let content = std::fs::read_to_string(&out_file).unwrap();
+        assert!(content.contains("DCM_EVENT=oom"));
+        assert!(content.contains("DCM_CONTAINER=api"));
+        assert!(content.contains("DCM_CONTAINER_ID=cid99"));
+        assert!(content.contains("DCM_PROJECT=webapp"));
+        assert!(content.contains("DCM_MESSAGE="));
+
+        // Timeout test with short limit
+        let slow = dir.path().join("slow.sh");
+        std::fs::write(&slow, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+        run_hook(
+            vec![slow.to_string_lossy().into_owned()],
+            vec![],
+            sem,
+            Duration::from_millis(80),
+            tx,
+        );
+        let msg = time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(msg, Msg::HookFailed(err) if err.contains("timed out")));
     }
 }

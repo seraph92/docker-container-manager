@@ -56,9 +56,11 @@ pub enum Msg {
     Cli(bool, Option<String>),
     Frame,
     WorkerFailed(&'static str),
+    HookFailed(String),
 }
 pub enum Effect {
     Exit,
+    Hook(operations::Alert),
     Resource(resources::Kind, resources::Task),
     Login(String),
     Editor(Request),
@@ -88,6 +90,7 @@ pub struct AppState {
     pub ops: Operations,
     pub now: DateTime<Local>,
     pub last_input: Option<DateTime<Local>>,
+    pub hook_warned_at: Option<DateTime<Local>>,
     pub modal: Option<Modal>,
     pub dirty: bool,
     pub mouse_changed: bool,
@@ -483,7 +486,22 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             if let Some(alert) = s.ops.alert(e, project, s.now, &s.config.alerts) {
                 let text = operations::format_alert(&alert, s.config.general.language);
                 s.notify(text, 8);
+                if !s.config.alerts.command.is_empty() {
+                    return vec![Effect::Hook(alert)];
+                }
             }
+        }
+        Msg::HookFailed(err) => {
+            if s.hook_warned_at
+                .is_none_or(|t| (s.now - t).num_seconds() >= 60)
+            {
+                s.hook_warned_at = Some(s.now);
+                s.notify(
+                    trf(s.config.general.language, Key::HookFailed, &[("err", &err)]),
+                    8,
+                );
+            }
+            return vec![];
         }
         Msg::Job(msg) => return s.job_msg(msg),
         Msg::Cli(docker, compose) => {
@@ -746,6 +764,7 @@ pub async fn run(
         jobs: std::collections::HashMap::new(),
         detail_task: None,
         log_task: None,
+        hooks: std::sync::Arc::new(tokio::sync::Semaphore::new(4)),
         history,
         input,
         guard,
