@@ -39,6 +39,19 @@ impl AppState {
                             *cancel = i == 1;
                             return self.modal_key(KeyCode::Enter);
                         }
+                        (
+                            Some(Modal::UpdatePrompt {
+                                cancel, installing, ..
+                            }),
+                            DialogButton(i),
+                        ) if !*installing => {
+                            *cancel = i == 1;
+                            return self.modal_key(KeyCode::Enter);
+                        }
+                        (Some(Modal::Versions { index, .. }), JobRow(i)) => {
+                            *index = i;
+                            return self.modal_key(KeyCode::Enter);
+                        }
                         (Some(Modal::Jobs { index, offset }), JobRow(i)) => {
                             *index = i;
                             *offset = 0
@@ -118,6 +131,13 @@ impl AppState {
                             Modal::Deploy { diff, scroll, .. } => {
                                 let max = diff.as_ref().map_or(0, |d| d.len().saturating_sub(1));
                                 *scroll = scroll.saturating_add_signed(n).min(max)
+                            }
+                            Modal::Versions {
+                                releases, index, ..
+                            } => {
+                                *index = index
+                                    .saturating_add_signed(n)
+                                    .min(releases.len().saturating_sub(1))
                             }
                             _ => {}
                         }

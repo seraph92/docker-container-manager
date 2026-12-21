@@ -79,6 +79,7 @@ impl Signals {
 pub(super) enum Flow {
     Continue,
     Exit,
+    Restart(PathBuf),
 }
 
 enum Suspend {
@@ -222,6 +223,21 @@ impl Runtime {
     ) -> io::Result<Flow> {
         match effect {
             Effect::Exit => return Ok(Flow::Exit),
+            Effect::Restart(exe) => return Ok(Flow::Restart(exe)),
+            Effect::FetchReleases => {
+                let sender = self.tx.clone();
+                tokio::spawn(async move {
+                    let res = crate::update::fetch_releases().await;
+                    let _ = sender.send(Msg::Releases(res)).await;
+                });
+            }
+            Effect::InstallRelease(tag) => {
+                let sender = self.tx.clone();
+                tokio::spawn(async move {
+                    let res = crate::update::install_release(&tag).await;
+                    let _ = sender.send(Msg::UpdateInstalled(res)).await;
+                });
+            }
             Effect::Hook(alert) => {
                 let argv = state.config.alerts.command.clone();
                 let envs = super::operations::hook_env(&alert, state.config.general.language);
@@ -490,11 +506,10 @@ impl Runtime {
             _ => {}
         }
         for effect in deferred {
-            if matches!(
-                Box::pin(self.execute(state, effect, signals, events, rx)).await?,
-                Flow::Exit
-            ) {
-                return Ok(Flow::Exit);
+            match Box::pin(self.execute(state, effect, signals, events, rx)).await? {
+                Flow::Continue => {}
+                Flow::Exit => return Ok(Flow::Exit),
+                Flow::Restart(exe) => return Ok(Flow::Restart(exe)),
             }
         }
         let _ = self.refresh.send(InventoryCmd::Refresh);

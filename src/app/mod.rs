@@ -57,9 +57,15 @@ pub enum Msg {
     Frame,
     WorkerFailed(&'static str),
     HookFailed(String),
+    UpdateAvailable(String),
+    Releases(Result<Vec<crate::update::ReleaseInfo>, String>),
+    UpdateInstalled(Result<PathBuf, String>),
 }
 pub enum Effect {
     Exit,
+    Restart(PathBuf),
+    FetchReleases,
+    InstallRelease(String),
     Hook(operations::Alert),
     Resource(resources::Kind, resources::Task),
     Login(String),
@@ -189,6 +195,15 @@ impl AppState {
             Action::Op(op) => return self.propose(op),
             Action::ServiceUp => return self.propose_service(crate::jobs::Op::Up),
             Action::ServicePull => return self.propose_service(crate::jobs::Op::Pull),
+            Action::Versions => {
+                self.modal = Some(Modal::Versions {
+                    loading: true,
+                    releases: vec![],
+                    index: 0,
+                    error: None,
+                });
+                return vec![Effect::FetchReleases];
+            }
             Action::Reveal if self.detail.focus && self.detail.tab == Tab::Info => {
                 self.detail.reveal = !self.detail.reveal
             }
@@ -510,6 +525,64 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
             }
             return vec![];
         }
+        Msg::UpdateAvailable(tag) => {
+            if s.modal.is_none() && !s.tools.open() {
+                s.modal = Some(Modal::UpdatePrompt {
+                    tag,
+                    is_switch: false,
+                    cancel: false,
+                    installing: false,
+                });
+            } else {
+                s.notify(
+                    trf(
+                        s.config.general.language,
+                        Key::UpdatePromptBody,
+                        &[("tag", &tag), ("cur", crate::update::CURRENT_VERSION)],
+                    ),
+                    8,
+                );
+            }
+        }
+        Msg::Releases(res) => {
+            if let Some(Modal::Versions {
+                loading,
+                releases,
+                index,
+                error,
+            }) = &mut s.modal
+            {
+                *loading = false;
+                match res {
+                    Ok(list) => {
+                        let cur_tag = format!("v{}", crate::update::CURRENT_VERSION);
+                        *index = list.iter().position(|r| r.tag_name == cur_tag).unwrap_or(0);
+                        *releases = list;
+                        *error = None;
+                    }
+                    Err(e) => {
+                        *error = Some(e);
+                    }
+                }
+            }
+        }
+        Msg::UpdateInstalled(res) => match res {
+            Ok(exe) => {
+                s.modal = None;
+                return vec![Effect::Restart(exe)];
+            }
+            Err(err) => {
+                s.modal = None;
+                s.notify(
+                    trf(
+                        s.config.general.language,
+                        Key::UpdateFailed,
+                        &[("err", &err)],
+                    ),
+                    8,
+                );
+            }
+        },
         Msg::Job(msg) => return s.job_msg(msg),
         Msg::Cli(docker, compose) => {
             s.ops.docker = docker;
@@ -622,6 +695,7 @@ impl SettingsFile {
         }
         self.original.general.stack_roots = s.config.general.stack_roots.clone();
         self.original.general.editor = s.config.general.editor.clone();
+        self.original.general.check_updates = s.config.general.check_updates;
         let save_dir = if s.settings.reset {
             Config::default().logs.save_dir
         } else {
@@ -724,7 +798,7 @@ pub async fn run(
     file: SettingsFile,
     api: BollardDocker,
     engine: EngineInfo,
-) -> io::Result<()> {
+) -> io::Result<Option<PathBuf>> {
     let mut signals = effects::Signals::new()?;
     let debug = std::env::var("DCM_DEBUG_PANIC").as_deref() == Ok("1");
     let guard = Some(TerminalGuard::enter(config.general.mouse)?);
@@ -763,6 +837,18 @@ pub async fn run(
         let (docker, version) = crate::compose::availability().await;
         let _ = cli_tx.send(Msg::Cli(docker, version)).await;
     });
+    if state.config.general.check_updates && std::env::var_os("DCM_NO_UPDATE_CHECK").is_none() {
+        let upd_tx = tx.clone();
+        tokio::spawn(async move {
+            match crate::update::fetch_latest().await {
+                Ok(Some(tag)) => {
+                    let _ = upd_tx.send(Msg::UpdateAvailable(tag)).await;
+                }
+                Ok(None) => {}
+                Err(err) => tracing::debug!(%err, "update check skipped"),
+            }
+        });
+    }
     let history = init_history(&file, &mut state).await;
     let mut rt = effects::Runtime {
         api,
@@ -788,6 +874,7 @@ pub async fn run(
     sec.reset();
     let panic_timer = time::sleep(Duration::from_secs(2));
     tokio::pin!(panic_timer);
+    let mut restart_exe = None;
     'main: loop {
         rt.flush_history(&mut state);
         let msg = tokio::select! {
@@ -813,16 +900,21 @@ pub async fn run(
             rt.jobs.remove(id);
         }
         for effect in update(&mut state, msg) {
-            if matches!(
-                rt.execute(&mut state, effect, &mut signals, &mut events, &mut rx)
-                    .await?,
-                effects::Flow::Exit
-            ) {
-                break 'main;
+            match rt
+                .execute(&mut state, effect, &mut signals, &mut events, &mut rx)
+                .await?
+            {
+                effects::Flow::Continue => {}
+                effects::Flow::Exit => break 'main,
+                effects::Flow::Restart(exe) => {
+                    restart_exe = Some(exe);
+                    break 'main;
+                }
             }
         }
     }
-    rt.shutdown(&mut state, supervisor, worker).await
+    rt.shutdown(&mut state, supervisor, worker).await?;
+    Ok(restart_exe)
 }
 
 #[test]

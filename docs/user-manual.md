@@ -63,6 +63,7 @@ dcm [OPTIONS]
 | --- | --- |
 | `--lang <en\|ko>` | Override UI language for this run (default: `en`; does not modify config) |
 | `--no-mouse` | Disable mouse capture for this run (does not modify config) |
+| `--no-update-check` | Skip the startup GitHub release check for this run |
 | `--socket <PATH>` | Specify the Docker Unix socket path directly |
 | `--config <PATH>` | Specify a custom `config.toml` path |
 | `--log-level <LEVEL>` | Set log level (`error`, `warn`, `info`, `debug`, `trace`) |
@@ -330,6 +331,11 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
    - **Works**: Container start/stop/restart/kill, logs, stats, inspect, processes, interactive shell.
    - **Does not work**: Compose project actions, YAML view/edit, and stack root scanning (Compose file paths live on the remote host, so `files_ok = false` blocks project actions locally).
    - Keep the forwarded socket file readable/writable only by your local user (`chmod 600` or place it inside a `0700` directory).
+
+### Self-Update & Version Rollback
+- On startup, `dcm` checks GitHub Releases in the background (disable via `--no-update-check`, `DCM_NO_UPDATE_CHECK=1`, or `general.check_updates = false` in `config.toml`).
+- If a newer release exists, a prompt asks whether to download, verify (`SHA256SUMS.txt`), atomically replace the running binary, and restart `dcm`.
+- To switch or roll back to any release version at any time, open the menu (`m`) and press `V`, select a version, and confirm.
 
 ## Phase 2 controls
 

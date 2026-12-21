@@ -422,5 +422,109 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
                 hint,
             );
         }
+        Modal::UpdatePrompt {
+            tag,
+            is_switch,
+            cancel,
+            installing,
+        } => {
+            let title = tr(
+                l,
+                if *is_switch {
+                    Key::UpdateSwitchTitle
+                } else {
+                    Key::UpdateAvailableTitle
+                },
+            );
+            let area = popup(f, hits, title, 72, 10);
+            let [body, buttons, hint] =
+                Layout::vertical([Min(1), Length(1), Length(1)]).areas(area);
+            let text = if *installing {
+                trf(l, Key::UpdateDownloading, &[("tag", tag)])
+            } else {
+                trf(
+                    l,
+                    if *is_switch {
+                        Key::UpdateSwitchBody
+                    } else {
+                        Key::UpdatePromptBody
+                    },
+                    &[("tag", tag), ("cur", crate::update::CURRENT_VERSION)],
+                )
+            };
+            f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), body);
+            if !*installing {
+                for (i, k) in [Key::UpdateNow, Key::UpdateLater].into_iter().enumerate() {
+                    let r = Rect::new(area.x + 6 + i as u16 * 30, buttons.y, 26, 1);
+                    let label = Line::from(format!("[ {} ]", tr(l, k))).centered();
+                    f.render_widget(
+                        if *cancel == (i == 1) {
+                            label.reversed()
+                        } else {
+                            label
+                        },
+                        r,
+                    );
+                    hits.register(r, HitTarget::DialogButton(i));
+                }
+                f.render_widget(
+                    Line::from(tr(l, Key::AcceptTask)).centered().dark_gray(),
+                    hint,
+                );
+            }
+        }
+        Modal::Versions {
+            loading,
+            releases,
+            index,
+            error,
+        } => {
+            let title = trf(
+                l,
+                Key::VersionsTitle,
+                &[("cur", crate::update::CURRENT_VERSION)],
+            );
+            let area = popup(f, hits, &title, 72, 18);
+            let [body, hint] = Layout::vertical([Min(1), Length(1)]).areas(area);
+            if *loading {
+                f.render_widget(Line::from(tr(l, Key::VersionsLoading)), body);
+            } else if let Some(err) = error {
+                f.render_widget(
+                    Paragraph::new(err.as_str()).wrap(Wrap { trim: true }).red(),
+                    body,
+                );
+            } else if releases.is_empty() {
+                f.render_widget(Line::from(tr(l, Key::VersionsEmpty)).dark_gray(), body);
+            } else {
+                let cur_tag = format!("v{}", crate::update::CURRENT_VERSION);
+                let skip = index.saturating_sub(body.height.saturating_sub(1) as usize);
+                for (i, rel) in releases
+                    .iter()
+                    .enumerate()
+                    .skip(skip)
+                    .take(body.height as usize)
+                {
+                    let r = Rect::new(body.x, body.y + (i - skip) as u16, body.width, 1);
+                    let date = rel.published_at.get(..10).unwrap_or("");
+                    let badge = if rel.tag_name == cur_tag {
+                        format!(" ({})", tr(l, Key::VersionsCurrent))
+                    } else {
+                        String::new()
+                    };
+                    let line = Line::from(format!(
+                        " {} {:<14} {:<12}{badge}",
+                        if i == *index { "▶" } else { " " },
+                        rel.tag_name,
+                        date
+                    ));
+                    f.render_widget(if i == *index { line.reversed() } else { line }, r);
+                    hits.register(r, HitTarget::JobRow(i));
+                }
+            }
+            f.render_widget(
+                Line::from(tr(l, Key::VersionsHint)).centered().dark_gray(),
+                hint,
+            );
+        }
     }
 }

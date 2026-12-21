@@ -114,6 +114,18 @@ pub enum Modal {
         add: Option<crate::input::edit::Edit>,
         confirm_remove: bool,
     },
+    UpdatePrompt {
+        tag: String,
+        is_switch: bool,
+        cancel: bool,
+        installing: bool,
+    },
+    Versions {
+        loading: bool,
+        releases: Vec<crate::update::ReleaseInfo>,
+        index: usize,
+        error: Option<String>,
+    },
 }
 #[derive(Default)]
 pub struct Operations {
@@ -628,11 +640,24 @@ impl AppState {
                         confirm_remove: true,
                         ..
                     }
+                    | Modal::UpdatePrompt {
+                        installing: true,
+                        ..
+                    }
             )
         {
             return vec![];
         }
-        if code == Char('q') && !matches!(modal, Modal::Save(_) | Modal::Roots { add: Some(_), .. })
+        if code == Char('q')
+            && !matches!(
+                modal,
+                Modal::Save(_)
+                    | Modal::Roots { add: Some(_), .. }
+                    | Modal::UpdatePrompt {
+                        installing: true,
+                        ..
+                    }
+            )
         {
             return vec![];
         }
@@ -796,6 +821,58 @@ impl AppState {
                     }
                 }
             }
+            Modal::UpdatePrompt {
+                tag,
+                cancel,
+                installing,
+                ..
+            } => {
+                if *installing {
+                    self.modal = Some(modal);
+                    return vec![];
+                }
+                match code {
+                    Char('n') => return vec![],
+                    Tab | Left | Right => *cancel = !*cancel,
+                    Enter if *cancel => return vec![],
+                    Enter | Char('y') => {
+                        *installing = true;
+                        let target_tag = tag.clone();
+                        self.modal = Some(modal);
+                        return vec![Effect::InstallRelease(target_tag)];
+                    }
+                    _ => {}
+                }
+            }
+            Modal::Versions {
+                loading,
+                releases,
+                index,
+                error,
+            } => match code {
+                Char('r') if !*loading => {
+                    *loading = true;
+                    *error = None;
+                    self.modal = Some(modal);
+                    return vec![Effect::FetchReleases];
+                }
+                Char('j') | Down if !releases.is_empty() => {
+                    *index = (*index + 1).min(releases.len().saturating_sub(1));
+                }
+                Char('k') | Up => *index = index.saturating_sub(1),
+                Enter if !*loading => {
+                    if let Some(rel) = releases.get(*index) {
+                        self.modal = Some(Modal::UpdatePrompt {
+                            tag: rel.tag_name.clone(),
+                            is_switch: true,
+                            cancel: false,
+                            installing: false,
+                        });
+                        return vec![];
+                    }
+                }
+                _ => {}
+            },
         }
         self.modal = Some(modal);
         vec![]

@@ -53,7 +53,16 @@ async fn main() -> anyhow::Result<()> {
         original,
         backup: matches!(warning, Some(dcm::config::Warning::Invalid(_))),
     };
-    app::run(config, warning, file, api, engine).await?;
+    if let Some(exe) = app::run(config, warning, file, api, engine).await? {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let err = std::process::Command::new(&exe)
+                .args(std::env::args_os().skip(1))
+                .exec();
+            return Err(err.into());
+        }
+    }
     Ok(())
 }
 

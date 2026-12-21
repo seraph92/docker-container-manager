@@ -293,7 +293,7 @@ fn remote_menu_without_function_keys() {
     let key = |c| press(Char(c));
     let mut numbers = MENU.map(|(_, n, _)| n);
     numbers.sort();
-    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     for (letter, _, _) in MENU {
         assert_eq!(MENU.iter().filter(|(c, _, _)| *c == letter).count(), 1);
     }
@@ -312,7 +312,7 @@ fn remote_menu_without_function_keys() {
         assert_eq!(s.tools.launcher, Some(0));
         insta::assert_snapshot!(format!("menu_{lang:?}"), render(&s, 80, 24));
         term.draw(|f| ui::draw(f, &s, &mut hits)).unwrap();
-        let item = hits.hit(Position::new(30, 4)).unwrap();
+        let item = hits.hit(Position::new(30, 3)).unwrap();
         assert_eq!(item, HitTarget::MenuItem(0));
         assert!(matches!(
             update(&mut s, Msg::Mouse(Gesture::Click(item, false))).as_slice(),
@@ -584,5 +584,80 @@ fn list_image_col_loop_badge_and_stats_rate() {
             },
         );
         insta::assert_snapshot!(format!("wide160_stats_{lang:?}"), render(&s, 160, 40));
+    }
+}
+
+#[test]
+fn update_and_versions_modals() {
+    use dcm::{
+        app::{Effect, operations::Modal},
+        update::ReleaseInfo,
+    };
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+    let press = |code| Msg::Input(Event::Key(KeyEvent::from(code)));
+
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = fixtures::state(lang);
+        update(&mut s, Msg::UpdateAvailable("v0.4.0".into()));
+        assert!(matches!(
+            &s.modal,
+            Some(Modal::UpdatePrompt {
+                tag,
+                is_switch: false,
+                cancel: false,
+                installing: false
+            }) if tag == "v0.4.0"
+        ));
+        insta::assert_snapshot!(format!("update_prompt_{lang:?}_80"), render(&s, 80, 24));
+
+        // Confirming triggers InstallRelease
+        let fx = update(&mut s, press(KeyCode::Enter));
+        assert!(matches!(fx.as_slice(), [Effect::InstallRelease(t)] if t == "v0.4.0"));
+
+        // Opening version switcher via m -> V
+        s.modal = None;
+        assert!(matches!(
+            update(&mut s, Msg::Action(Action::Versions)).as_slice(),
+            [Effect::FetchReleases]
+        ));
+        update(
+            &mut s,
+            Msg::Releases(Ok(vec![
+                ReleaseInfo {
+                    tag_name: "v0.3.1".into(),
+                    name: "v0.3.1".into(),
+                    prerelease: false,
+                    draft: false,
+                    published_at: "2026-12-20T00:00:00Z".into(),
+                },
+                ReleaseInfo {
+                    tag_name: format!("v{}", dcm::update::CURRENT_VERSION),
+                    name: "current".into(),
+                    prerelease: false,
+                    draft: false,
+                    published_at: "2026-12-15T00:00:00Z".into(),
+                },
+                ReleaseInfo {
+                    tag_name: "v0.2.0".into(),
+                    name: "v0.2.0".into(),
+                    prerelease: false,
+                    draft: false,
+                    published_at: "2026-12-15T00:00:00Z".into(),
+                },
+            ])),
+        );
+        insta::assert_snapshot!(format!("versions_{lang:?}_80"), render(&s, 80, 24));
+
+        // Move down to v0.2.0 and press Enter -> opens switch prompt
+        update(&mut s, press(KeyCode::Char('j')));
+        update(&mut s, press(KeyCode::Enter));
+        assert!(matches!(
+            &s.modal,
+            Some(Modal::UpdatePrompt {
+                tag,
+                is_switch: true,
+                ..
+            }) if tag == "v0.2.0"
+        ));
     }
 }

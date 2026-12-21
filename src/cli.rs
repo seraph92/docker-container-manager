@@ -16,6 +16,8 @@ pub struct Cli {
     pub lang: Option<Lang>,
     #[arg(long)]
     pub no_mouse: bool,
+    #[arg(long)]
+    pub no_update_check: bool,
     #[arg(long,value_name="LEVEL",value_parser=["error","warn","info","debug","trace"])]
     pub log_level: Option<String>,
     #[arg(long, value_name = "PATH")]
@@ -29,6 +31,9 @@ impl Cli {
         }
         if self.no_mouse {
             c.general.mouse = false
+        }
+        if self.no_update_check {
+            c.general.check_updates = false
         }
         c.expand_home(home);
         c

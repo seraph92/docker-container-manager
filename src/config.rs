@@ -31,7 +31,8 @@ section!(General {
     stack_roots: Vec<PathBuf> = vec![],
     language: Lang = Lang::En,
     mouse: bool = true,
-    editor: String = "auto".into()
+    editor: String = "auto".into(),
+    check_updates: bool = true
 });
 section!(Refresh {
     resync_interval_secs: i64 = 10,

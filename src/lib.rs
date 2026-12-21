@@ -13,4 +13,5 @@ pub mod stacks;
 pub mod terminal;
 pub mod text;
 pub mod ui;
+pub mod update;
 mod worker;

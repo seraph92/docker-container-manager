@@ -7,6 +7,7 @@ pub enum Action {
     Op(crate::jobs::Op),
     ServiceUp,
     ServicePull,
+    Versions,
     History,
     Jobs,
     Help,

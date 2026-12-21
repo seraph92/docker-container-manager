@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+
+### Added
+- Non-blocking startup check for the latest GitHub release with an in-app prompt to download, verify (`SHA256SUMS.txt`), atomically replace the binary, and restart (`--no-update-check`, `DCM_NO_UPDATE_CHECK=1`, or `general.check_updates = false` to disable).
+- Version switcher / rollback modal via the `m` menu (`V`) to browse GitHub releases and switch to any version.
+- Selectable Compose editor (`general.editor`) in Settings (`,`) and `config.toml`, filtered to editors installed in `PATH` with clear error reporting for missing configured commands.
+
 ## 0.3.0 — 2026-12-15
 
 ### Added
