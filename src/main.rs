@@ -1,9 +1,17 @@
 use clap::Parser;
-use dcm::{app, cli::Cli, config::Config, terminal};
+use dcm::{
+    app,
+    cli::{Cli, Command, UpdateArgs},
+    config::Config,
+    terminal, update,
+};
 use directories::BaseDirs;
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if let Some(Command::Update(args)) = cli.command {
+        return run_update(args).await;
+    }
     let dirs = BaseDirs::new()
         .ok_or(std::io::ErrorKind::NotFound)
         .map_err(std::io::Error::from)?;
@@ -63,6 +71,54 @@ async fn main() -> anyhow::Result<()> {
             return Err(err.into());
         }
     }
+    Ok(())
+}
+
+async fn run_update(args: UpdateArgs) -> anyhow::Result<()> {
+    let current = format!("v{}", update::CURRENT_VERSION);
+    if args.list {
+        let releases = update::fetch_releases().await.map_err(anyhow::Error::msg)?;
+        if releases.is_empty() {
+            println!("No releases found.");
+            return Ok(());
+        }
+        for rel in releases {
+            let marker = if rel.tag_name == current { "*" } else { " " };
+            let date = rel.published_at.get(..10).unwrap_or("");
+            let pre = if rel.prerelease { " (prerelease)" } else { "" };
+            if date.is_empty() {
+                println!("{marker} {}{pre}", rel.tag_name);
+            } else {
+                println!("{marker} {:<12} {date}{pre}", rel.tag_name);
+            }
+        }
+        return Ok(());
+    }
+    if args.check {
+        match update::fetch_latest().await.map_err(anyhow::Error::msg)? {
+            Some(latest) => println!("Update available: {current} -> {latest}"),
+            None => println!("dcm {current} is up to date."),
+        }
+        return Ok(());
+    }
+    let target = match args.version {
+        Some(tag) => tag,
+        None => match update::fetch_latest().await.map_err(anyhow::Error::msg)? {
+            Some(latest) => latest,
+            None => {
+                println!("dcm {current} is already up to date.");
+                return Ok(());
+            }
+        },
+    };
+    if !update::valid_tag(&target) {
+        return Err(anyhow::anyhow!("invalid release tag: {target}"));
+    }
+    println!("Installing dcm {target} (current: {current})...");
+    let exe = update::install_release(&target)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    println!("Installed dcm {target} to {}", exe.display());
     Ok(())
 }
 

@@ -8,6 +8,8 @@ use tracing_appender::non_blocking::WorkerGuard;
 #[derive(clap::Parser)]
 #[command(version)]
 pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Command>,
     #[arg(long, value_name = "PATH")]
     pub socket: Option<PathBuf>,
     #[arg(long, value_name = "PATH")]
@@ -22,6 +24,24 @@ pub struct Cli {
     pub log_level: Option<String>,
     #[arg(long, value_name = "PATH")]
     pub log_file: Option<PathBuf>,
+}
+
+#[derive(clap::Subcommand, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Check for updates, list available releases, or install a specific version
+    Update(UpdateArgs),
+}
+
+#[derive(clap::Args, Debug, PartialEq, Eq)]
+pub struct UpdateArgs {
+    /// List available release versions
+    #[arg(long, conflicts_with_all = ["check", "version"])]
+    pub list: bool,
+    /// Check if a newer release is available without installing
+    #[arg(long, conflicts_with_all = ["list", "version"])]
+    pub check: bool,
+    /// Specific release tag to install or roll back to (e.g. v0.4.0)
+    pub version: Option<String>,
 }
 impl Cli {
     pub fn effective(&self, original: &Config, home: &Path) -> Config {
@@ -63,11 +83,46 @@ impl Cli {
 fn ephemeral() {
     use clap::Parser;
     let cli = Cli::try_parse_from(["dcm", "--lang", "ko", "--no-mouse"]).unwrap();
+    assert!(cli.command.is_none());
     let c = Config::default();
     let run = cli.effective(&c, Path::new("/tmp"));
     assert!(!run.general.mouse && c.general.mouse);
     assert_eq!(run.general.language, Lang::Ko);
     assert_eq!(c.general.language, Lang::En);
+}
+
+#[test]
+fn update_subcommand_parsing() {
+    use clap::Parser;
+    let list = Cli::try_parse_from(["dcm", "update", "--list"]).unwrap();
+    assert_eq!(
+        list.command,
+        Some(Command::Update(UpdateArgs {
+            list: true,
+            check: false,
+            version: None,
+        }))
+    );
+    let check = Cli::try_parse_from(["dcm", "update", "--check"]).unwrap();
+    assert_eq!(
+        check.command,
+        Some(Command::Update(UpdateArgs {
+            list: false,
+            check: true,
+            version: None,
+        }))
+    );
+    let pin = Cli::try_parse_from(["dcm", "update", "v0.3.0"]).unwrap();
+    assert_eq!(
+        pin.command,
+        Some(Command::Update(UpdateArgs {
+            list: false,
+            check: false,
+            version: Some("v0.3.0".into()),
+        }))
+    );
+    assert!(Cli::try_parse_from(["dcm", "update", "--list", "--check"]).is_err());
+    assert!(Cli::try_parse_from(["dcm", "update", "--list", "v0.3.0"]).is_err());
 }
 
 fn open_log(path: &Path, managed: bool) -> std::io::Result<fs::File> {

@@ -364,7 +364,12 @@ dcm [옵션]
 ### 자동 업데이트 확인 및 버전 되돌리기
 - `dcm` 실행 시 백그라운드에서 GitHub Releases의 최신 버전을 확인합니다(`--no-update-check`, `DCM_NO_UPDATE_CHECK=1`, 또는 `config.toml`의 `general.check_updates = false`로 끌 수 있습니다).
 - 새 버전이 있으면 다운로드 및 재시작 여부를 묻는 창이 열리며, `SHA256SUMS.txt` 검증 후 현재 실행 파일을 원자적으로 교체하고 재시작합니다.
-- 언제든 특정 버전으로 되돌리거나 전환하려면 `m` 메뉴 → `V`를 열어 원하는 릴리스 버전을 선택한 뒤 확인하세요.
+- CLI에서도 바로 확인·전환할 수 있습니다:
+  - `dcm update --list` — GitHub 릴리스 버전 목록 조회
+  - `dcm update --check` — 새 버전 여부 확인
+  - `dcm update` — 최신 릴리스로 업데이트
+  - `dcm update <TAG>` — 특정 버전 설치 또는 되돌리기 (예: `dcm update v0.3.0`)
+- TUI에서는 언제든 `m` 메뉴 → `V`를 열어 원하는 릴리스 버전을 선택한 뒤 확인하세요.
 
 ## Phase 2 사용법
 

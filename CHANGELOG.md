@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-21
+
+### Added
+- `dcm update` CLI subcommand (`--list`, `--check`, and `<TAG>` for installing or rolling back releases directly without opening the TUI).
+- Automatic release download mode in `install.sh` when piped via `curl ... | sh` (no `git clone` or Rust required), plus `DCM_VERSION` environment variable support.
+
 ## 0.4.0 — 2026-12-21
 
 ### Added

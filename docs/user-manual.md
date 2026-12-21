@@ -356,7 +356,12 @@ Press `,` or `F2` to open Settings. Select a row with `j` / `k` and change value
 ### Self-Update & Version Rollback
 - On startup, `dcm` checks GitHub Releases in the background (disable via `--no-update-check`, `DCM_NO_UPDATE_CHECK=1`, or `general.check_updates = false` in `config.toml`).
 - If a newer release exists, a prompt asks whether to download, verify (`SHA256SUMS.txt`), atomically replace the running binary, and restart `dcm`.
-- To switch or roll back to any release version at any time, open the menu (`m`) and press `V`, select a version, and confirm.
+- To check, list, or switch versions from the CLI:
+  - `dcm update --list` — list available GitHub releases
+  - `dcm update --check` — check whether a newer release is available
+  - `dcm update` — download and install the latest release
+  - `dcm update <TAG>` — install or roll back to a specific release (e.g. `dcm update v0.3.0`)
+- To switch or roll back to any release version at any time in the TUI, open the menu (`m`) and press `V`, select a version, and confirm.
 
 ## Phase 2 controls
 
