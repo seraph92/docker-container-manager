@@ -30,6 +30,27 @@ For a complete walkthrough, see the [User Manual](docs/user-manual.md).
 
 ## Installation & Quick Start
 
+### Quick Install (no `git clone` or Rust required)
+
+Downloads the latest prebuilt release binary for Linux (`x86_64` / `aarch64`) or macOS (`arm64` / `x86_64`), verifies its SHA-256 checksum, and installs it to `~/.local/bin/dcm`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh
+dcm
+```
+
+- Install a specific version:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh -s -- --download v0.4.0
+  ```
+- Custom prefix (`<prefix>/bin/dcm`):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | DCM_INSTALL_PREFIX=/usr/local sh
+  ```
+- You can also set `DCM_VERSION=v0.4.0` to pin a release tag.
+
+### Build from Source
+
 Requires Rust 1.100+ and Cargo, Unix socket access to the Docker daemon, the Docker Compose plugin for project actions, and the Docker CLI for interactive shells.
 
 ```sh
@@ -42,7 +63,7 @@ dcm
 `install.sh` builds a release binary and installs it to `~/.local/bin/dcm`.
 
 - Custom prefix: `./install.sh --prefix /custom/path` (installs to `<prefix>/bin/dcm`)
-- Download prebuilt release binary (with SHA-256 verification): `./install.sh --download` (or `./install.sh --download v0.3.0`)
+- Download prebuilt release binary (with SHA-256 verification): `./install.sh --download` (or `./install.sh --download v0.4.0`)
 - Skip Cargo build: `./install.sh --no-build`
 - Install via Cargo: `cargo install --path .`
 - If `~/.local/bin` is not in your `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and reload it.

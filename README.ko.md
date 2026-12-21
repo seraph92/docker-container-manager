@@ -30,6 +30,27 @@ Linux 서버와 macOS에서 Docker 컨테이너를 Compose 프로젝트별로 �
 
 ## 설치와 실행
 
+### 빠른 설치 (`git clone`·Rust 불필요)
+
+Linux(`x86_64` / `aarch64`) 및 macOS(`arm64` / `x86_64`)용 최신 릴리스 바이너리를 내려받아 SHA-256 체크섬을 검증한 뒤 `~/.local/bin/dcm`에 설치합니다.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh
+dcm --lang ko
+```
+
+- 특정 버전 설치:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh -s -- --download v0.4.0
+  ```
+- 설치 경로 변경(`<prefix>/bin/dcm`):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | DCM_INSTALL_PREFIX=/usr/local sh
+  ```
+- `DCM_VERSION=v0.4.0` 환경변수로도 버전을 지정할 수 있습니다.
+
+### 소스에서 빌드
+
 Rust 1.100 이상과 Cargo가 필요합니다. 실행 사용자에게 Docker Unix 소켓 접근 권한이 있어야 하며, 프로젝트 제어에는 Docker Compose 플러그인, 셸 진입에는 Docker CLI가 필요합니다.
 
 ```sh
@@ -42,7 +63,7 @@ dcm --lang ko
 설치 스크립트는 릴리스 빌드 후 `~/.local/bin/dcm`에 설치합니다.
 
 - 설치 경로 변경: `./install.sh --prefix /원하는/경로` (`<prefix>/bin/dcm`에 설치)
-- 릴리스 바이너리 내려받아 설치(SHA-256 검증 포함): `./install.sh --download` (또는 `./install.sh --download v0.3.0`)
+- 릴리스 바이너리 내려받아 설치(SHA-256 검증 포함): `./install.sh --download` (또는 `./install.sh --download v0.4.0`)
 - 이미 빌드된 바이너리만 설치: `./install.sh --no-build`
 - Cargo로 직접 설치: `cargo install --path .`
 - `~/.local/bin`이 `PATH`에 없다면 셸 시작 파일에 `export PATH="$HOME/.local/bin:$PATH"`를 추가한 뒤 새 셸을 여세요.

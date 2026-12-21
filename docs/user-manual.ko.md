@@ -41,6 +41,26 @@
 
 ### 설치
 
+#### `curl`로 빠른 설치 (권장)
+
+저장소 복제(`git clone`)나 Rust 설치 없이 최신 릴리스 바이너리를 내려받아 설치합니다(SHA-256 체크섬 검증 포함).
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh
+```
+
+- 특정 버전 설치:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh -s -- --download v0.4.0
+  ```
+- 설치 경로 변경(`<prefix>/bin/dcm`):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | DCM_INSTALL_PREFIX=/usr/local sh
+  ```
+- `DCM_VERSION=v0.4.0` 환경변수로도 버전을 지정할 수 있습니다.
+
+#### 소스에서 빌드
+
 ```sh
 ./install.sh
 ```
@@ -50,6 +70,7 @@
   ```sh
   ./install.sh --prefix /usr/local
   ```
+- 소스 빌드 대신 릴리스 바이너리를 내려받으려면 `--download [TAG]` 옵션을 사용합니다.
 - 이미 `cargo build --release`를 완료했다면 `--no-build`로 복사만 진행할 수 있습니다.
 - `cargo install --path .`로도 설치할 수 있습니다.
 

@@ -41,6 +41,26 @@ English | [한국어](user-manual.ko.md)
 
 ### Installation
 
+#### Quick Install with `curl` (Recommended)
+
+Download the latest prebuilt release binary without cloning the repository or installing Rust (SHA-256 verified):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh
+```
+
+- Specific version:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh -s -- --download v0.4.0
+  ```
+- Custom prefix (`<prefix>/bin/dcm`):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | DCM_INSTALL_PREFIX=/usr/local sh
+  ```
+- You can also set `DCM_VERSION=v0.4.0` to pin a release tag.
+
+#### Build from Source
+
 ```sh
 ./install.sh
 ```
@@ -50,6 +70,7 @@ English | [한국어](user-manual.ko.md)
   ```sh
   ./install.sh --prefix /usr/local
   ```
+- Pass `--download [TAG]` to download a prebuilt release binary instead of building.
 - Pass `--no-build` if you have already run `cargo build --release`.
 - Alternatively, install with `cargo install --path .`.
 

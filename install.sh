@@ -5,6 +5,11 @@ REPO="seraph92/docker-container-manager"
 
 usage() {
     printf 'Usage: %s [--prefix PATH] [--no-build | --download [TAG]]\n' "$0"
+    printf '\n'
+    printf 'When piped via curl (or run outside the source tree), --download is enabled automatically.\n'
+    printf 'Environment variables:\n'
+    printf '  DCM_INSTALL_PREFIX  Install prefix (default: $HOME/.local)\n'
+    printf '  DCM_VERSION         Release tag to download (default: latest)\n'
 }
 
 detect_target() {
@@ -48,7 +53,8 @@ prefix=${DCM_INSTALL_PREFIX:-"${HOME:?HOME must be set}/.local"}
 build=1
 no_build=0
 download=0
-tag=""
+explicit_download=0
+tag=${DCM_VERSION:-""}
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -64,6 +70,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         --download)
             download=1
+            explicit_download=1
             build=0
             shift
             if [ "$#" -gt 0 ]; then
@@ -87,9 +94,22 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ "$download" -eq 1 ] && [ "$no_build" -eq 1 ]; then
+if [ "$explicit_download" -eq 1 ] && [ "$no_build" -eq 1 ]; then
     printf '%s: --download cannot be combined with --no-build.\n' "$0" >&2
     exit 2
+fi
+
+project_dir=""
+if [ -f "$0" ]; then
+    candidate_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+    if [ -f "$candidate_dir/Cargo.toml" ]; then
+        project_dir=$candidate_dir
+    fi
+fi
+
+if [ "$explicit_download" -eq 0 ] && [ "$no_build" -eq 0 ] && [ -z "$project_dir" ]; then
+    download=1
+    build=0
 fi
 
 install_dir=$prefix/bin
@@ -110,6 +130,7 @@ if [ "$download" -eq 1 ]; then
             exit 1
         }
     fi
+    printf 'Downloading dcm %s (%s)...\n' "$tag" "$target"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT HUP INT TERM
     archive_name="dcm-${tag}-${target}.tar.gz"
@@ -125,7 +146,10 @@ if [ "$download" -eq 1 ]; then
     }
     install -m 0755 "$binary" "$install_dir/dcm"
 else
-    project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+    [ -n "$project_dir" ] || {
+        printf 'Cargo.toml not found. Run from the source tree or use --download.\n' >&2
+        exit 1
+    }
     binary=$project_dir/target/release/dcm
     if [ "$build" -eq 1 ]; then
         command -v cargo >/dev/null 2>&1 || {
