@@ -32,7 +32,7 @@ Linux 서버와 macOS에서 Docker 컨테이너를 Compose 프로젝트별로 �
 
 ### 빠른 설치 (`git clone`·Rust 불필요)
 
-Linux(`x86_64` / `aarch64`) 및 macOS(`arm64` / `x86_64`)용 최신 릴리스 바이너리를 내려받아 SHA-256 체크섬을 검증한 뒤 `~/.local/bin/dcm`에 설치합니다.
+Linux(`x86_64` / `aarch64`) 및 macOS(`arm64` / `x86_64`)용 최신 릴리스 바이너리를 내려받아 SHA-256 체크섬을 검증한 뒤 `~/.local/bin/dcm`에 설치합니다. `docker` CLI는 있지만 `docker compose` 플러그인이 없다면 `sudo` 없이 `~/.docker/cli-plugins/docker-compose`에 공식 플러그인도 자동으로 설치합니다(건너뛰려면 `--skip-compose`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh

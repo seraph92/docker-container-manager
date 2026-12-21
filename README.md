@@ -32,7 +32,7 @@ For a complete walkthrough, see the [User Manual](docs/user-manual.md).
 
 ### Quick Install (no `git clone` or Rust required)
 
-Downloads the latest prebuilt release binary for Linux (`x86_64` / `aarch64`) or macOS (`arm64` / `x86_64`), verifies its SHA-256 checksum, and installs it to `~/.local/bin/dcm`.
+Downloads the latest prebuilt release binary for Linux (`x86_64` / `aarch64`) or macOS (`arm64` / `x86_64`), verifies its SHA-256 checksum, and installs it to `~/.local/bin/dcm`. If the `docker` CLI is present without the `docker compose` plugin, it also installs the official plugin to `~/.docker/cli-plugins/docker-compose` (no `sudo` required; pass `--skip-compose` to disable).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/seraph92/docker-container-manager/main/install.sh | sh
