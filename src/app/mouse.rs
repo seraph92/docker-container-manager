@@ -48,6 +48,12 @@ impl AppState {
                             *cancel = i == 1;
                             return self.modal_key(KeyCode::Enter);
                         }
+                        (Some(Modal::ComposePrompt { cancel, installing }), DialogButton(i))
+                            if !*installing =>
+                        {
+                            *cancel = i == 1;
+                            return self.modal_key(KeyCode::Enter);
+                        }
                         (Some(Modal::Versions { index, .. }), JobRow(i)) => {
                             *index = i;
                             return self.modal_key(KeyCode::Enter);

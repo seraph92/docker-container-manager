@@ -120,6 +120,10 @@ pub enum Modal {
         cancel: bool,
         installing: bool,
     },
+    ComposePrompt {
+        cancel: bool,
+        installing: bool,
+    },
     Versions {
         loading: bool,
         releases: Vec<crate::update::ReleaseInfo>,
@@ -135,6 +139,7 @@ pub struct Operations {
     pub unseen: usize,
     pub docker: bool,
     pub compose: Option<String>,
+    pub compose_prompted: bool,
     pub frame: usize,
     sequence: u64,
     expected: HashMap<String, i64>,
@@ -644,6 +649,10 @@ impl AppState {
                         installing: true,
                         ..
                     }
+                    | Modal::ComposePrompt {
+                        installing: true,
+                        ..
+                    }
             )
         {
             return vec![];
@@ -654,6 +663,10 @@ impl AppState {
                 Modal::Save(_)
                     | Modal::Roots { add: Some(_), .. }
                     | Modal::UpdatePrompt {
+                        installing: true,
+                        ..
+                    }
+                    | Modal::ComposePrompt {
                         installing: true,
                         ..
                     }
@@ -840,6 +853,23 @@ impl AppState {
                         let target_tag = tag.clone();
                         self.modal = Some(modal);
                         return vec![Effect::InstallRelease(target_tag)];
+                    }
+                    _ => {}
+                }
+            }
+            Modal::ComposePrompt { cancel, installing } => {
+                if *installing {
+                    self.modal = Some(modal);
+                    return vec![];
+                }
+                match code {
+                    Char('n') => return vec![],
+                    Tab | Left | Right => *cancel = !*cancel,
+                    Enter if *cancel => return vec![],
+                    Enter | Char('y') => {
+                        *installing = true;
+                        self.modal = Some(modal);
+                        return vec![Effect::InstallCompose];
                     }
                     _ => {}
                 }

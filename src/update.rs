@@ -8,10 +8,10 @@ use std::{
 };
 use tokio::process::Command;
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new() -> io::Result<Self> {
+    pub(crate) fn new() -> io::Result<Self> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -21,7 +21,7 @@ impl TempDir {
         Ok(Self(dir))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -102,7 +102,7 @@ pub fn parse_checksum_for<'a>(sums: &'a str, filename: &str) -> Option<&'a str> 
     None
 }
 
-async fn curl_get(
+pub(crate) async fn curl_get(
     url: &str,
     timeout_secs: u64,
     out_file: Option<&Path>,
@@ -170,7 +170,7 @@ pub async fn fetch_releases() -> Result<Vec<ReleaseInfo>, String> {
         .collect())
 }
 
-async fn sha256_file(path: &Path) -> Result<String, String> {
+pub(crate) async fn sha256_file(path: &Path) -> Result<String, String> {
     for (bin, args) in [
         ("sha256sum", Vec::<&str>::new()),
         ("shasum", vec!["-a", "256"]),

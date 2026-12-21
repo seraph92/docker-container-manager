@@ -473,6 +473,42 @@ pub fn draw(f: &mut Frame, s: &AppState, hits: &mut HitMap, modal: &Modal) {
                 );
             }
         }
+        Modal::ComposePrompt { cancel, installing } => {
+            let area = popup(f, hits, tr(l, Key::ComposeMissingTitle), 72, 10);
+            let [body, buttons, hint] =
+                Layout::vertical([Min(1), Length(1), Length(1)]).areas(area);
+            let text = tr(
+                l,
+                if *installing {
+                    Key::ComposeInstalling
+                } else {
+                    Key::ComposeMissingBody
+                },
+            );
+            f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), body);
+            if !*installing {
+                for (i, k) in [Key::ComposeInstallNow, Key::UpdateLater]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let r = Rect::new(area.x + 6 + i as u16 * 30, buttons.y, 26, 1);
+                    let label = Line::from(format!("[ {} ]", tr(l, k))).centered();
+                    f.render_widget(
+                        if *cancel == (i == 1) {
+                            label.reversed()
+                        } else {
+                            label
+                        },
+                        r,
+                    );
+                    hits.register(r, HitTarget::DialogButton(i));
+                }
+                f.render_widget(
+                    Line::from(tr(l, Key::AcceptTask)).centered().dark_gray(),
+                    hint,
+                );
+            }
+        }
         Modal::Versions {
             loading,
             releases,

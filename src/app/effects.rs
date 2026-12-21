@@ -238,6 +238,13 @@ impl Runtime {
                     let _ = sender.send(Msg::UpdateInstalled(res)).await;
                 });
             }
+            Effect::InstallCompose => {
+                let sender = self.tx.clone();
+                tokio::spawn(async move {
+                    let res = crate::compose::install_plugin().await;
+                    let _ = sender.send(Msg::ComposeInstalled(res)).await;
+                });
+            }
             Effect::Hook(alert) => {
                 let argv = state.config.alerts.command.clone();
                 let envs = super::operations::hook_env(&alert, state.config.general.language);

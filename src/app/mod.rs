@@ -60,12 +60,14 @@ pub enum Msg {
     UpdateAvailable(String),
     Releases(Result<Vec<crate::update::ReleaseInfo>, String>),
     UpdateInstalled(Result<PathBuf, String>),
+    ComposeInstalled(Result<String, String>),
 }
 pub enum Effect {
     Exit,
     Restart(PathBuf),
     FetchReleases,
     InstallRelease(String),
+    InstallCompose,
     Hook(operations::Alert),
     Resource(resources::Kind, resources::Task),
     Login(String),
@@ -583,10 +585,50 @@ fn dispatch_msg(s: &mut AppState, msg: Msg) -> Vec<Effect> {
                 );
             }
         },
+        Msg::ComposeInstalled(res) => {
+            s.modal = None;
+            match res {
+                Ok(version) => {
+                    s.ops.compose = Some(version.clone());
+                    s.notify(
+                        trf(
+                            s.config.general.language,
+                            Key::ComposeInstalled,
+                            &[("ver", &version)],
+                        ),
+                        6,
+                    );
+                }
+                Err(err) => {
+                    s.notify(
+                        trf(
+                            s.config.general.language,
+                            Key::ComposeInstallFailed,
+                            &[("err", &err)],
+                        ),
+                        8,
+                    );
+                }
+            }
+        }
         Msg::Job(msg) => return s.job_msg(msg),
         Msg::Cli(docker, compose) => {
             s.ops.docker = docker;
-            s.ops.compose = compose
+            s.ops.compose = compose;
+            if docker && s.ops.compose.is_none() && !s.ops.compose_prompted {
+                s.ops.compose_prompted = true;
+                if s.modal.is_none() && !s.tools.open() {
+                    s.modal = Some(Modal::ComposePrompt {
+                        cancel: false,
+                        installing: false,
+                    });
+                } else {
+                    s.notify(
+                        tr(s.config.general.language, Key::ComposeMissingTitle).into(),
+                        8,
+                    );
+                }
+            }
         }
         Msg::WorkerFailed(name) => s.notify(
             trf(
