@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-12-21
+
+### Added
+- In-app `docker compose` plugin check on startup with a prompt to download, SHA-256 verify, and install the official plugin into `~/.docker/cli-plugins/docker-compose` without `sudo`.
+- Automatic `docker compose` CLI plugin installation in `install.sh` when missing (opt out with `--skip-compose`).
+
 ## 0.4.1 — 2026-12-21
 
 ### Added
